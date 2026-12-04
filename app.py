@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import itertools
 import os
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import streamlit as st
@@ -122,6 +122,8 @@ def get_optimizer() -> Any:
 
 def _parse_expense_date(raw_tanggal: object) -> date | None:
     """Mengonversi field tanggal expense ke objek date; mengembalikan None jika tidak valid."""
+    if isinstance(raw_tanggal, datetime):
+        return raw_tanggal.date()
     if isinstance(raw_tanggal, date):
         return raw_tanggal
     if isinstance(raw_tanggal, str):
@@ -191,9 +193,9 @@ def hitung_ringkasan_budget(
     if periode_aktif not in ("harian", "mingguan", "bulanan"):
         periode_aktif = "harian"
 
-    budget_harian = int(budget_data.get("budget_harian", 50000))
-    budget_mingguan = int(budget_data.get("budget_mingguan", 300000))
-    budget_bulanan = int(budget_data.get("budget_bulanan", 1200000))
+    budget_harian = int(round(float(budget_data.get("budget_harian", 50000))))
+    budget_mingguan = int(round(float(budget_data.get("budget_mingguan", 300000))))
+    budget_bulanan = int(round(float(budget_data.get("budget_bulanan", 1200000))))
 
     mapping_periode = {
         "harian": (budget_harian, pengeluaran_hari_ini),
@@ -312,6 +314,10 @@ def _render_budget_form_section(dm: DataManager, budget_data: dict) -> None:
         periode_sekarang = str(budget_data.get("periode_aktif", "harian")).lower()
         idx_periode = opsi_periode.index(periode_sekarang) if periode_sekarang in opsi_periode else 0
 
+        default_harian = max(0, int(round(float(budget_data.get("budget_harian", 50000)))))
+        default_mingguan = max(0, int(round(float(budget_data.get("budget_mingguan", 300000)))))
+        default_bulanan = max(0, int(round(float(budget_data.get("budget_bulanan", 1200000)))))
+
         with st.form("form_pengaturan_budget"):
             col_a, col_b = st.columns(2)
             with col_a:
@@ -325,20 +331,20 @@ def _render_budget_form_section(dm: DataManager, budget_data: dict) -> None:
                     "Budget Harian (Rp)",
                     min_value=0,
                     step=5000,
-                    value=int(budget_data.get("budget_harian", 50000)),
+                    value=default_harian,
                 )
             with col_b:
                 budget_mingguan = st.number_input(
                     "Budget Mingguan (Rp)",
                     min_value=0,
                     step=10000,
-                    value=int(budget_data.get("budget_mingguan", 300000)),
+                    value=default_mingguan,
                 )
                 budget_bulanan = st.number_input(
                     "Budget Bulanan (Rp)",
                     min_value=0,
                     step=50000,
-                    value=int(budget_data.get("budget_bulanan", 1200000)),
+                    value=default_bulanan,
                 )
 
             disubmit = st.form_submit_button("Simpan Perubahan Budget", use_container_width=True)
@@ -398,6 +404,7 @@ def _render_rekomendasi_section(
 ) -> None:
     """Merender filter rekomendasi paket menu serta tombol pemilihan paket."""
     st.subheader("Rekomendasi Paket Menu")
+    st.caption(f"Batas pencarian paket berdasarkan sisa limit harian efektif: {format_rupiah(limit_harian_efektif)}")
 
     lokasi_opsi = ["Semua"] + sorted({str(m.get("lokasi", "")) for m in menus if m.get("lokasi")})
     kategori_opsi = sorted({str(m.get("kategori", "")) for m in menus if m.get("kategori")})
