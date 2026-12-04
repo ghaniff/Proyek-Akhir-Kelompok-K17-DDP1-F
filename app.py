@@ -518,26 +518,511 @@ def render_tab_dashboard(
     )
 
 
+def _parse_addons_text(raw_text: str) -> list[dict[str, Any]]:
+    """Mem-parsing teks multiline add-ons berformat 'Nama Add-on:Harga' per baris."""
+    addons: list[dict[str, Any]] = []
+    for line_num, raw_line in enumerate(raw_text.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        if ":" not in line:
+            raise ValueError(f"Baris add-on ke-{line_num} harus berformat 'Nama:Harga'.")
+        nama_part, harga_part = line.split(":", 1)
+        nama_addon = nama_part.strip()
+        if not nama_addon:
+            raise ValueError(f"Nama add-on pada baris ke-{line_num} tidak boleh kosong.")
+        try:
+            harga_addon = int(harga_part.strip())
+        except ValueError as err:
+            raise ValueError(f"Harga add-on pada baris ke-{line_num} harus berupa angka bulat.") from err
+        if harga_addon < 0:
+            raise ValueError(f"Harga add-on pada baris ke-{line_num} tidak boleh negatif.")
+        addons.append({"nama": nama_addon, "harga": harga_addon})
+    return addons
+
+
+def _hitung_total_menu_dengan_addons(
+    menu: dict,
+    selected_addons: list[dict],
+    optimizer: Any | None = None,
+) -> int:
+    """Menghitung total harga menu beserta add-ons yang dipilih."""
+    if optimizer is not None and callable(getattr(optimizer, "hitung_total_harga", None)):
+        hasil = optimizer.hitung_total_harga(menu, selected_addons)
+        if type(hasil) in (int, float) and hasil >= 0:
+            return int(round(hasil))
+
+    harga_dasar = int(menu.get("harga_dasar", 0))
+    total_addons = sum(int(addon.get("harga", 0)) for addon in selected_addons)
+    return harga_dasar + total_addons
+
+
+def _build_menu_expense_payload(
+    menu: dict,
+    selected_addons: list[dict],
+    total_harga: int,
+) -> dict[str, Any]:
+    """Menyusun payload catatan pengeluaran untuk pembelian menu dari katalog."""
+    nama_menu = str(menu.get("nama", "Menu"))
+    if selected_addons:
+        addon_names = ", ".join(str(a.get("nama", "")) for a in selected_addons if a.get("nama"))
+        nama_lengkap = f"{nama_menu} (+ {addon_names})" if addon_names else nama_menu
+    else:
+        nama_lengkap = nama_menu
+
+    return {
+        "tanggal": date.today().isoformat(),
+        "tipe": "katalog_menu",
+        "menu_id": str(menu.get("id", "")),
+        "nama": nama_lengkap,
+        "tempat": str(menu.get("tempat", "")),
+        "lokasi": str(menu.get("lokasi", "")),
+        "kategori": str(menu.get("kategori", "")),
+        "harga_dasar": int(menu.get("harga_dasar", 0)),
+        "add_ons": [
+            {"nama": str(a.get("nama", "")), "harga": int(a.get("harga", 0))}
+            for a in selected_addons
+        ],
+        "total_harga": int(total_harga),
+    }
+
+
+def _sort_katalog_menus(menus: list[dict], urutan: str) -> list[dict]:
+    """Mengurutkan daftar menu katalog sesuai preferensi urutan tampilan."""
+    hasil = list(menus)
+    if urutan == "Termahal":
+        hasil.sort(key=lambda m: int(m.get("harga_dasar", 0)), reverse=True)
+    elif urutan == "Nama A-Z":
+        hasil.sort(key=lambda m: str(m.get("nama", "")).lower())
+    elif urutan == "Favorit Dulu":
+        hasil.sort(key=lambda m: (not bool(m.get("favorit", False)), int(m.get("harga_dasar", 0))))
+    else:
+        hasil.sort(key=lambda m: int(m.get("harga_dasar", 0)))
+    return hasil
+
+
+def _render_katalog_filter_section(optimizer: Any, menus: list[dict]) -> list[dict]:
+    """Merender kontrol filter katalog dan menyaring menu melalui MealOptimizer."""
+    lokasi_opsi = ["Semua"] + sorted({str(m.get("lokasi", "")) for m in menus if m.get("lokasi")})
+    kategori_opsi = sorted({str(m.get("kategori", "")) for m in menus if m.get("kategori")})
+
+    col_s1, col_s2, col_s3 = st.columns([2, 1.5, 1.5])
+    with col_s1:
+        kata_kunci = st.text_input(
+            "Cari Menu / Warung",
+            placeholder="Ketik nama menu, warung, atau lokasi...",
+            key="katalog_search",
+        )
+    with col_s2:
+        lokasi = st.selectbox("Filter Lokasi", options=lokasi_opsi, key="katalog_lokasi")
+    with col_s3:
+        mode_favorit = st.selectbox(
+            "Filter Favorit",
+            options=["Semua", "Favorit Saja", "Prioritas Favorit"],
+            key="katalog_favorit",
+        )
+
+    col_s4, col_s5 = st.columns([2, 1])
+    with col_s4:
+        kategori_list = st.multiselect(
+            "Filter Kategori",
+            options=kategori_opsi,
+            default=[],
+            key="katalog_kategori",
+        )
+    with col_s5:
+        urutan = st.selectbox(
+            "Urutkan Berdasarkan",
+            options=["Termurah", "Termahal", "Nama A-Z", "Favorit Dulu"],
+            key="katalog_urutan",
+        )
+
+    kandidat = optimizer.filter_dan_sort_menu(
+        menus=menus,
+        lokasi=lokasi,
+        kategori_list=kategori_list if kategori_list else None,
+        mode_favorit=mode_favorit,
+    )
+
+    query = kata_kunci.strip().lower()
+    if query:
+        kandidat = [
+            menu
+            for menu in kandidat
+            if query in str(menu.get("nama", "")).lower()
+            or query in str(menu.get("tempat", "")).lower()
+            or query in str(menu.get("lokasi", "")).lower()
+            or query in str(menu.get("kategori", "")).lower()
+        ]
+
+    return _sort_katalog_menus(kandidat, urutan=urutan)
+
+
+def _render_katalog_cards(dm: DataManager, optimizer: Any, kandidat: list[dict]) -> None:
+    """Merender kartu menu katalog lengkap dengan aksi toggle favorit dan catat pengeluaran."""
+    if not kandidat:
+        st.info("Tidak ada menu yang cocok dengan filter katalog saat ini.")
+        return
+
+    cols = st.columns(2)
+    for idx, menu in enumerate(kandidat):
+        menu_id = str(menu.get("id") or f"idx_{idx}")
+        is_fav = bool(menu.get("favorit", False))
+        addons = menu.get("add-ons", [])
+        if not isinstance(addons, list):
+            addons = []
+
+        with cols[idx % 2]:
+            if ui_components is not None and callable(getattr(ui_components, "render_menu_card", None)):
+                ui_components.render_menu_card(menu=menu, optimizer=optimizer)
+                continue
+
+            with st.container(border=True):
+                fav_prefix = "⭐ " if is_fav else ""
+                st.markdown(f"#### {fav_prefix}{menu.get('nama', 'Menu')}")
+                st.caption(
+                    f"`{menu_id}` • {menu.get('tempat', '-')} • "
+                    f"{menu.get('lokasi', '-')} • {menu.get('kategori', '-')}"
+                )
+
+                selected_addons: list[dict] = []
+                if addons:
+                    selected_indices = st.multiselect(
+                        "Add-ons (opsional)",
+                        options=list(range(len(addons))),
+                        default=[],
+                        format_func=lambda i, items=addons: (
+                            f"{items[i].get('nama', '-')} (+{format_rupiah(int(items[i].get('harga', 0)))})"
+                        ),
+                        key=f"katalog_addons_{menu_id}",
+                    )
+                    selected_addons = [addons[i] for i in selected_indices]
+
+                total_harga = _hitung_total_menu_dengan_addons(
+                    menu=menu,
+                    selected_addons=selected_addons,
+                    optimizer=optimizer,
+                )
+                st.metric(
+                    label="Harga Dasar" if not selected_addons else "Total (termasuk Add-ons)",
+                    value=format_rupiah(total_harga),
+                )
+
+                btn_col1, btn_col2 = st.columns(2)
+                with btn_col1:
+                    fav_label = "💔 Hapus Favorit" if is_fav else "⭐ Jadikan Favorit"
+                    if st.button(fav_label, key=f"toggle_fav_{menu_id}", use_container_width=True):
+                        status_baru = dm.toggle_favorit(menu_id)
+                        if status_baru is None:
+                            st.error(f"Menu '{menu_id}' tidak ditemukan.")
+                        else:
+                            ket = "ditambahkan ke" if status_baru else "dihapus dari"
+                            set_flash_message(
+                                "success",
+                                f"Menu '{menu.get('nama', menu_id)}' {ket} daftar favorit.",
+                            )
+                            st.rerun()
+
+                with btn_col2:
+                    if st.button(
+                        "🛒 Catat Pengeluaran",
+                        key=f"catat_menu_{menu_id}",
+                        use_container_width=True,
+                        type="primary",
+                    ):
+                        try:
+                            payload = _build_menu_expense_payload(
+                                menu=menu,
+                                selected_addons=selected_addons,
+                                total_harga=total_harga,
+                            )
+                            saved = dm.tambah_expense(payload)
+                            set_flash_message(
+                                "success",
+                                f"Pengeluaran '{saved['nama']}' ({saved['id']}) sebesar "
+                                f"{format_rupiah(total_harga)} berhasil dicatat!",
+                            )
+                            st.rerun()
+                        except (ValueError, OSError) as err:
+                            st.error(f"Gagal mencatat pengeluaran menu: {err}")
+
+
+def _render_tambah_menu_section(dm: DataManager, menus: list[dict]) -> None:
+    """Merender form tambah menu baru dan menyimpannya ke menus.json."""
+    st.subheader("Tambah Menu Baru")
+
+    submitted_menu: dict[str, Any] | None = None
+    parse_error: str | None = None
+
+    if ui_components is not None and callable(getattr(ui_components, "render_tambah_menu_form", None)):
+        submitted_menu = ui_components.render_tambah_menu_form(menus)
+    else:
+        with st.form("form_tambah_menu"):
+            col1, col2 = st.columns(2)
+            with col1:
+                nama = st.text_input("Nama Menu*", key="tambah_menu_nama")
+                tempat = st.text_input("Nama Warung / Kedai*", key="tambah_menu_tempat")
+                lokasi = st.text_input(
+                    "Lokasi Kantin*",
+                    placeholder="Contoh: Kantin Fasilkom (Balgebun)",
+                    key="tambah_menu_lokasi",
+                )
+            with col2:
+                kategori = st.selectbox(
+                    "Kategori*",
+                    options=["Makanan Berat", "Makanan Ringan", "Minuman"],
+                    key="tambah_menu_kategori",
+                )
+                harga_dasar = st.number_input(
+                    "Harga Dasar (Rp)*",
+                    min_value=0,
+                    step=1000,
+                    value=15000,
+                    key="tambah_menu_harga",
+                )
+                favorit = st.checkbox("Tandai sebagai Favorit", value=False, key="tambah_menu_favorit")
+
+            addons_text = st.text_area(
+                "Add-ons Opsional (1 per baris, format: Nama Add-on:Harga)",
+                placeholder="Telur Dadar:4000\nEkstra Nasi:3000",
+                key="tambah_menu_addons",
+            )
+            disubmit = st.form_submit_button("Tambah Menu", use_container_width=True)
+
+            if disubmit:
+                try:
+                    parsed_addons = _parse_addons_text(addons_text)
+                    submitted_menu = {
+                        "nama": nama,
+                        "tempat": tempat,
+                        "lokasi": lokasi,
+                        "kategori": kategori,
+                        "harga_dasar": int(harga_dasar),
+                        "add-ons": parsed_addons,
+                        "favorit": bool(favorit),
+                    }
+                except ValueError as err:
+                    parse_error = str(err)
+
+    if parse_error:
+        st.error(parse_error)
+        return
+
+    if submitted_menu is not None:
+        try:
+            created = dm.tambah_menu(submitted_menu)
+            set_flash_message(
+                "success",
+                f"Menu baru '{created['nama']}' berhasil ditambahkan dengan ID {created['id']}!",
+            )
+            st.rerun()
+        except (ValueError, OSError) as err:
+            st.error(f"Gagal menambahkan menu baru: {err}")
+
+
 def render_tab_katalog(dm: DataManager, optimizer: Any, menus: list[dict]) -> None:
-    """Merender Tab 2 (Katalog & Tambah Menu) via ui_components atau placeholder terstruktur."""
+    """Merender Tab 2 (Katalog & Tambah Menu) terhubung penuh ke DataManager dan MealOptimizer."""
     if ui_components is not None and callable(getattr(ui_components, "render_katalog_tab", None)):
         ui_components.render_katalog_tab(dm, optimizer, menus)
         return
 
-    st.subheader("Katalog & Tambah Menu")
-    st.metric("Total Menu Tersedia", len(menus))
-    st.info("Integrasi penuh Tab 2 (Katalog & Tambah Menu) akan dilengkapi pada tahap berikutnya.")
+    st.subheader("Katalog Menu Kantin")
+    kandidat = _render_katalog_filter_section(optimizer=optimizer, menus=menus)
+    st.caption(f"Menampilkan {len(kandidat)} dari {len(menus)} menu tersedia.")
+    _render_katalog_cards(dm=dm, optimizer=optimizer, kandidat=kandidat)
+    st.divider()
+    _render_tambah_menu_section(dm=dm, menus=menus)
+
+
+def _render_manual_expense_section(dm: DataManager) -> None:
+    """Merender form pencatatan pengeluaran manual dan menyimpannya ke expenses.json."""
+    st.subheader("Catat Pengeluaran Manual")
+
+    submitted_expense: dict[str, Any] | None = None
+    validation_error: str | None = None
+
+    if ui_components is not None and callable(getattr(ui_components, "render_manual_expense_form", None)):
+        submitted_expense = ui_components.render_manual_expense_form()
+    else:
+        with st.form("form_pengeluaran_manual"):
+            col1, col2 = st.columns(2)
+            with col1:
+                nama = st.text_input(
+                    "Keterangan / Nama Pengeluaran*",
+                    placeholder="Contoh: Jajan Sore / Kopi",
+                    key="manual_exp_nama",
+                )
+                tanggal = st.date_input("Tanggal", value=date.today(), key="manual_exp_tanggal")
+                kategori = st.selectbox(
+                    "Kategori",
+                    options=["Makanan Berat", "Makanan Ringan", "Minuman", "Lainnya"],
+                    key="manual_exp_kategori",
+                )
+            with col2:
+                total_harga = st.number_input(
+                    "Nominal (Rp)*",
+                    min_value=0,
+                    step=1000,
+                    value=10000,
+                    key="manual_exp_harga",
+                )
+                lokasi = st.text_input(
+                    "Lokasi (opsional)",
+                    placeholder="Contoh: Kantin FISIP (Takor)",
+                    key="manual_exp_lokasi",
+                )
+                catatan = st.text_input("Catatan Tambahan (opsional)", key="manual_exp_catatan")
+
+            disubmit = st.form_submit_button("Simpan Pengeluaran Manual", use_container_width=True)
+            if disubmit:
+                nama_bersih = nama.strip()
+                if not nama_bersih:
+                    validation_error = "Keterangan / nama pengeluaran wajib diisi."
+                else:
+                    submitted_expense = {
+                        "tanggal": tanggal.isoformat() if isinstance(tanggal, date) else str(tanggal),
+                        "tipe": "manual",
+                        "nama": nama_bersih,
+                        "kategori": kategori,
+                        "total_harga": int(total_harga),
+                    }
+                    if lokasi.strip():
+                        submitted_expense["lokasi"] = lokasi.strip()
+                    if catatan.strip():
+                        submitted_expense["catatan"] = catatan.strip()
+
+    if validation_error:
+        st.error(validation_error)
+        return
+
+    if submitted_expense is not None:
+        try:
+            saved = dm.tambah_expense(submitted_expense)
+            set_flash_message(
+                "success",
+                f"Pengeluaran manual '{saved.get('nama', saved['id'])}' ({saved['id']}) "
+                f"sebesar {format_rupiah(_extract_expense_amount(saved))} berhasil dicatat!",
+            )
+            st.rerun()
+        except (ValueError, OSError) as err:
+            st.error(f"Gagal menyimpan pengeluaran manual: {err}")
+
+
+def _render_expense_history_section(dm: DataManager, expenses: list[dict]) -> None:
+    """Merender daftar riwayat pengeluaran dengan filter dan tombol hapus transaksi."""
+    st.subheader("Daftar Riwayat Transaksi")
+
+    if ui_components is not None and callable(getattr(ui_components, "render_expense_history", None)):
+        id_untuk_hapus = ui_components.render_expense_history(expenses)
+        if isinstance(id_untuk_hapus, str) and id_untuk_hapus.strip():
+            if dm.hapus_expense(id_untuk_hapus):
+                set_flash_message("success", f"Transaksi '{id_untuk_hapus}' berhasil dihapus.")
+                st.rerun()
+            else:
+                st.error(f"Transaksi '{id_untuk_hapus}' gagal dihapus atau tidak ditemukan.")
+        return
+
+    if not expenses:
+        st.info("Belum ada transaksi pengeluaran yang tercatat.")
+        return
+
+    kategori_opsi = ["Semua"] + sorted(
+        {str(exp.get("kategori", "")) for exp in expenses if exp.get("kategori")}
+    )
+    col_f1, col_f2 = st.columns([1, 2])
+    with col_f1:
+        kategori_filter = st.selectbox(
+            "Filter Kategori",
+            options=kategori_opsi,
+            key="riwayat_filter_kategori",
+        )
+    with col_f2:
+        kata_kunci = st.text_input(
+            "Cari Transaksi",
+            placeholder="Cari ID, nama transaksi, lokasi, atau catatan...",
+            key="riwayat_search",
+        )
+
+    indexed_expenses = list(enumerate(expenses))
+    indexed_expenses.sort(
+        key=lambda pair: (str(pair[1].get("tanggal", "")), pair[0]),
+        reverse=True,
+    )
+
+    query = kata_kunci.strip().lower()
+    filtered: list[tuple[int, dict]] = []
+    for orig_idx, exp in indexed_expenses:
+        if kategori_filter != "Semua" and exp.get("kategori") != kategori_filter:
+            continue
+        if query:
+            haystack = " ".join(
+                str(exp.get(k, "")) for k in ("id", "nama", "lokasi", "kategori", "catatan", "tipe")
+            ).lower()
+            if query not in haystack:
+                continue
+        filtered.append((orig_idx, exp))
+
+    if not filtered:
+        st.info("Tidak ada transaksi yang cocok dengan filter pencarian.")
+        return
+
+    for orig_idx, exp in filtered:
+        exp_id = str(exp.get("id") or f"row_{orig_idx}")
+        nominal = _extract_expense_amount(exp)
+        nama = str(exp.get("nama") or "Pengeluaran")
+        tanggal_str = str(exp.get("tanggal") or "-")
+        kategori_str = str(exp.get("kategori") or "-")
+        lokasi_str = str(exp.get("lokasi") or "-")
+        tipe_str = str(exp.get("tipe") or "umum")
+
+        with st.container(border=True):
+            col_info, col_nominal, col_aksi = st.columns([4, 1.5, 1])
+            with col_info:
+                st.markdown(f"**{nama}**")
+                st.caption(
+                    f"`{exp_id}` • {tanggal_str} • {kategori_str} • {lokasi_str} • tipe: `{tipe_str}`"
+                )
+                if exp.get("catatan"):
+                    st.caption(f"Catatan: {exp['catatan']}")
+                items = exp.get("items")
+                if isinstance(items, list) and items:
+                    rincian = ", ".join(str(item.get("nama", "-")) for item in items if isinstance(item, dict))
+                    if rincian:
+                        st.caption(f"Isi paket: {rincian}")
+            with col_nominal:
+                st.metric("Nominal", format_rupiah(nominal))
+            with col_aksi:
+                if st.button("🗑️ Hapus", key=f"hapus_expense_{exp_id}", use_container_width=True):
+                    if dm.hapus_expense(exp_id):
+                        set_flash_message("success", f"Transaksi '{exp_id}' berhasil dihapus.")
+                        st.rerun()
+                    else:
+                        st.error(f"Transaksi '{exp_id}' tidak ditemukan atau gagal dihapus.")
 
 
 def render_tab_riwayat(dm: DataManager, expenses: list[dict]) -> None:
-    """Merender Tab 3 (Riwayat Pengeluaran) via ui_components atau placeholder terstruktur."""
+    """Merender Tab 3 (Riwayat Pengeluaran) terhubung penuh ke DataManager."""
     if ui_components is not None and callable(getattr(ui_components, "render_riwayat_tab", None)):
         ui_components.render_riwayat_tab(dm, expenses)
         return
 
-    st.subheader("Riwayat Pengeluaran")
-    st.metric("Total Transaksi Tercatat", len(expenses))
-    st.info("Integrasi penuh Tab 3 (Riwayat Pengeluaran) akan dilengkapi pada tahap berikutnya.")
+    st.subheader("Ringkasan Pengeluaran")
+    total_transaksi = len(expenses)
+    total_pengeluaran = sum(_extract_expense_amount(exp) for exp in expenses if isinstance(exp, dict))
+    rata_rata = (total_pengeluaran / total_transaksi) if total_transaksi > 0 else 0
+
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        st.metric("Total Transaksi", total_transaksi)
+    with col2:
+        st.metric("Total Pengeluaran", format_rupiah(total_pengeluaran))
+    with col3:
+        st.metric("Rata-rata / Transaksi", format_rupiah(rata_rata))
+
+    st.divider()
+    _render_manual_expense_section(dm=dm)
+    st.divider()
+    _render_expense_history_section(dm=dm, expenses=expenses)
 
 
 def main() -> None:
