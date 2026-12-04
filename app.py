@@ -230,13 +230,17 @@ def hitung_ringkasan_budget(
     }
 
 
-def set_flash_message(kind: str, message: str) -> None:
+def set_flash_message(kind: str, message: str, icon: str | None = None) -> None:
     """Menyimpan pesan notifikasi sementara di session_state agar bertahan setelah st.rerun()."""
-    st.session_state["_flash_message"] = {"kind": kind, "message": message}
+    st.session_state["_flash_message"] = {
+        "kind": kind,
+        "message": message,
+        "icon": icon,
+    }
 
 
 def render_flash_message() -> None:
-    """Menampilkan dan menghapus pesan notifikasi sementara jika ada di session_state."""
+    """Menampilkan notifikasi toast dan banner status sementara setelah st.rerun()."""
     flash = st.session_state.pop("_flash_message", None)
     if not isinstance(flash, dict):
         return
@@ -244,14 +248,25 @@ def render_flash_message() -> None:
     message = str(flash.get("message", ""))
     if not message:
         return
+
+    custom_icon = flash.get("icon")
+    default_icons = {
+        "success": "✅",
+        "error": "❌",
+        "warning": "⚠️",
+        "info": "ℹ️",
+    }
+    toast_icon = custom_icon or default_icons.get(kind, "ℹ️")
+    st.toast(message, icon=toast_icon)
+
     if kind == "success":
-        st.success(message)
+        st.success(message, icon=toast_icon)
     elif kind == "error":
-        st.error(message)
+        st.error(message, icon=toast_icon)
     elif kind == "warning":
-        st.warning(message)
+        st.warning(message, icon=toast_icon)
     else:
-        st.info(message)
+        st.info(message, icon=toast_icon)
 
 
 def _render_budget_summary_section(ringkasan: dict[str, Any]) -> None:
@@ -363,6 +378,7 @@ def _render_budget_form_section(dm: DataManager, budget_data: dict) -> None:
             set_flash_message(
                 "success",
                 "Pengaturan budget berhasil disimpan dan tampilan diperbarui.",
+                icon="💰",
             )
             st.rerun()
         except (ValueError, OSError) as err:
@@ -491,6 +507,7 @@ def _render_rekomendasi_section(
                     set_flash_message(
                         "success",
                         f"Paket berhasil dicatat ({saved['id']}) sebesar {format_rupiah(total_harga)}!",
+                        icon="🍽️",
                     )
                     st.rerun()
                 except (ValueError, OSError) as err:
@@ -720,6 +737,7 @@ def _render_katalog_cards(dm: DataManager, optimizer: Any, kandidat: list[dict])
                             set_flash_message(
                                 "success",
                                 f"Menu '{menu.get('nama', menu_id)}' {ket} daftar favorit.",
+                                icon="⭐" if status_baru else "💔",
                             )
                             st.rerun()
 
@@ -741,6 +759,7 @@ def _render_katalog_cards(dm: DataManager, optimizer: Any, kandidat: list[dict])
                                 "success",
                                 f"Pengeluaran '{saved['nama']}' ({saved['id']}) sebesar "
                                 f"{format_rupiah(total_harga)} berhasil dicatat!",
+                                icon="🛒",
                             )
                             st.rerun()
                         except (ValueError, OSError) as err:
@@ -814,6 +833,7 @@ def _render_tambah_menu_section(dm: DataManager, menus: list[dict]) -> None:
             set_flash_message(
                 "success",
                 f"Menu baru '{created['nama']}' berhasil ditambahkan dengan ID {created['id']}!",
+                icon="➕",
             )
             st.rerun()
         except (ValueError, OSError) as err:
@@ -902,6 +922,7 @@ def _render_manual_expense_section(dm: DataManager) -> None:
                 "success",
                 f"Pengeluaran manual '{saved.get('nama', saved['id'])}' ({saved['id']}) "
                 f"sebesar {format_rupiah(_extract_expense_amount(saved))} berhasil dicatat!",
+                icon="🧾",
             )
             st.rerun()
         except (ValueError, OSError) as err:
@@ -916,7 +937,11 @@ def _render_expense_history_section(dm: DataManager, expenses: list[dict]) -> No
         id_untuk_hapus = ui_components.render_expense_history(expenses)
         if isinstance(id_untuk_hapus, str) and id_untuk_hapus.strip():
             if dm.hapus_expense(id_untuk_hapus):
-                set_flash_message("success", f"Transaksi '{id_untuk_hapus}' berhasil dihapus.")
+                set_flash_message(
+                    "success",
+                    f"Transaksi '{id_untuk_hapus}' berhasil dihapus.",
+                    icon="🗑️",
+                )
                 st.rerun()
             else:
                 st.error(f"Transaksi '{id_untuk_hapus}' gagal dihapus atau tidak ditemukan.")
@@ -994,7 +1019,11 @@ def _render_expense_history_section(dm: DataManager, expenses: list[dict]) -> No
             with col_aksi:
                 if st.button("🗑️ Hapus", key=f"hapus_expense_{exp_id}", use_container_width=True):
                     if dm.hapus_expense(exp_id):
-                        set_flash_message("success", f"Transaksi '{exp_id}' berhasil dihapus.")
+                        set_flash_message(
+                            "success",
+                            f"Transaksi '{exp_id}' berhasil dihapus.",
+                            icon="🗑️",
+                        )
                         st.rerun()
                     else:
                         st.error(f"Transaksi '{exp_id}' tidak ditemukan atau gagal dihapus.")
