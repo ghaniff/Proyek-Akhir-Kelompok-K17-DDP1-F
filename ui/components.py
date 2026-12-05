@@ -201,3 +201,115 @@ def render_menu_catalog(
         }
 
     return None
+
+def render_selected_meal_panel(
+    selected_items: list[dict],
+    info_limit: dict | None = None,
+) -> dict | None:
+    """
+    Menampilkan daftar pilihan menu & add-ons yang sudah ditambahkan,
+    total biaya pilihan, perbandingan terhadap limit/sisa budget,
+    serta aksi hapus item atau simpan sebagai pengeluaran harian.
+    """
+    st.subheader("Daftar Pilihan Makan & Catat Pengeluaran")
+
+    items = selected_items or []
+    limit_info = info_limit or {}
+
+    if not items:
+        st.info("Belum ada menu yang ditambahkan ke daftar pilihan.")
+        return None
+
+    total_pilihan = 0.0
+    for idx, entry in enumerate(items):
+        menu = entry.get("menu", {}) if isinstance(entry.get("menu"), dict) else entry
+        addons = entry.get("addons", []) if isinstance(entry.get("addons"), list) else []
+
+        nama_menu = str(menu.get("nama", f"Item {idx + 1}"))
+        lokasi_menu = str(menu.get("lokasi", "-"))
+        try:
+            harga_dasar = float(menu.get("harga", 0))
+        except (TypeError, ValueError):
+            harga_dasar = 0.0
+
+        total_addon_item = 0.0
+        nama_addons = []
+        for ad in addons:
+            nama_addons.append(str(ad.get("nama", "Add-on")))
+            try:
+                total_addon_item += float(ad.get("harga", 0))
+            except (TypeError, ValueError):
+                pass
+
+        try:
+            subtotal_item = (
+                float(entry["total_harga"])
+                if "total_harga" in entry and entry["total_harga"] is not None
+                else harga_dasar + total_addon_item
+            )
+        except (TypeError, ValueError):
+            subtotal_item = harga_dasar + total_addon_item
+
+        total_pilihan += subtotal_item
+
+        col_info, col_harga, col_aksi = st.columns([5, 2.5, 1.5])
+        with col_info:
+            addon_teks = f" + {', '.join(nama_addons)}" if nama_addons else ""
+            st.markdown(f"**{idx + 1}. {nama_menu}**{addon_teks}  \n`{lokasi_menu}`")
+        with col_harga:
+            st.markdown(f"**{_format_rupiah(subtotal_item)}**")
+        with col_aksi:
+            if st.button("Hapus", key=f"btn_hapus_pilihan_{idx}"):
+                return {
+                    "action": "remove",
+                    "index": idx,
+                    "item": entry,
+                }
+
+    st.divider()
+
+    # Bandingkan total pilihan dengan limit harian / sisa budget jika tersedia
+    try:
+        limit_hari_ini = float(limit_info.get("limit_hari_ini", 0))
+    except (TypeError, ValueError):
+        limit_hari_ini = 0.0
+
+    try:
+        sisa_budget = float(limit_info.get("sisa_budget", 0))
+    except (TypeError, ValueError):
+        sisa_budget = 0.0
+
+    col_tot1, col_tot2 = st.columns(2)
+    with col_tot1:
+        st.metric("Total Pilihan Saat Ini", _format_rupiah(total_pilihan))
+    with col_tot2:
+        if limit_hari_ini > 0:
+            sisa_setelah_makan = limit_hari_ini - total_pilihan
+            st.metric(
+                "Estimasi Sisa Limit Hari Ini",
+                _format_rupiah(sisa_setelah_makan),
+                delta=_format_rupiah(-total_pilihan),
+            )
+        elif sisa_budget > 0:
+            st.metric("Sisa Budget Tersedia", _format_rupiah(sisa_budget))
+
+    if limit_hari_ini > 0 and total_pilihan > limit_hari_ini:
+        st.warning(
+            f"Total pilihan ({_format_rupiah(total_pilihan)}) melebihi limit harian ({_format_rupiah(limit_hari_ini)})."
+        )
+
+    col_btn1, col_btn2 = st.columns([2, 1])
+    with col_btn1:
+        if st.button("Simpan ke Pengeluaran", type="primary", key="btn_simpan_pengeluaran"):
+            return {
+                "action": "save_expenses",
+                "items": items,
+                "total_pengeluaran": total_pilihan,
+            }
+    with col_btn2:
+        if st.button("Kosongkan Daftar", key="btn_clear_pilihan"):
+            return {
+                "action": "clear",
+            }
+
+    return None
