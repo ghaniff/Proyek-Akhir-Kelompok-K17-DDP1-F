@@ -1,0 +1,273 @@
+[
+  {
+    "id": "M001",
+    "nama": "Nasi Ayam Geprek Sambal Matah",
+    "tempat": "Warung Mbak Yanti",
+    "lokasi": "Kantin Fasilkom (Balgebun)",
+    "kategori": "Makanan Berat",
+    "harga_dasar": 16000,
+    "add-ons": [
+      {
+        "nama": "Telur Dadar",
+        "harga": 4000
+      },
+      {
+        "nama": "Keju Parut",
+        "harga": 3000
+      },
+      {
+        "nama": "Ekstra Nasi",
+        "harga": 3000
+      }
+    ],
+    "favorit": true
+  },
+  {
+    "id": "M002",
+    "nama": "Soto Ayam Lamongan",
+    "tempat": "Kedai Cak Har",
+    "lokasi": "Kantin Fasilkom (Balgebun)",
+    "kategori": "Makanan Berat",
+    "harga_dasar": 15000,
+    "add-ons": [
+      {
+        "nama": "Telur Rebus",
+        "harga": 3500
+      },
+      {
+        "nama": "Koya Ekstra",
+        "harga": 1500
+      },
+      {
+        "nama": "Perkedel Kentang",
+        "harga": 2500
+      }
+    ],
+    "favorit": false
+  },
+  {
+    "id": "M003",
+    "nama": "Es Teh Manis Jumbo",
+    "tempat": "Gerai Segar Jaya",
+    "lokasi": "Kantin Fasilkom (Balgebun)",
+    "kategori": "Minuman",
+    "harga_dasar": 4000,
+    "add-ons": [
+      {
+        "nama": "Perasan Jeruk Nipis",
+        "harga": 1500
+      }
+    ],
+    "favorit": true
+  },
+  {
+    "id": "M004",
+    "nama": "Nasi Goreng Kampung",
+    "tempat": "Dapur Mas Budi",
+    "lokasi": "Kantin FISIP (Takor)",
+    "kategori": "Makanan Berat",
+    "harga_dasar": 17000,
+    "add-ons": [
+      {
+        "nama": "Telur Ceplok",
+        "harga": 4000
+      },
+      {
+        "nama": "Sosis Goreng",
+        "harga": 4500
+      },
+      {
+        "nama": "Kerupuk Udang",
+        "harga": 2000
+      }
+    ],
+    "favorit": true
+  },
+  {
+    "id": "M005",
+    "nama": "Mie Ayam Bakso",
+    "tempat": "Bakso & Mie Mas Agus",
+    "lokasi": "Kantin FISIP (Takor)",
+    "kategori": "Makanan Berat",
+    "harga_dasar": 16000,
+    "add-ons": [
+      {
+        "nama": "Pangsit Rebus (2 pcs)",
+        "harga": 3000
+      },
+      {
+        "nama": "Bakso Urat Tambahan",
+        "harga": 5000
+      }
+    ],
+    "favorit": false
+  },
+  {
+    "id": "M006",
+    "nama": "Risoles Mayo Smoked Beef",
+    "tempat": "Snack Corner Takor",
+    "lokasi": "Kantin FISIP (Takor)",
+    "kategori": "Makanan Ringan",
+    "harga_dasar": 5000,
+    "add-ons": [
+      {
+        "nama": "Saus Keju",
+        "harga": 2000
+      }
+    ],
+    "favorit": true
+  },
+  {
+    "id": "M007",
+    "nama": "Es Kopi Susu Gula Aren",
+    "tempat": "Kopi Pojok Takor",
+    "lokasi": "Kantin FISIP (Takor)",
+    "kategori": "Minuman",
+    "harga_dasar": 12000,
+    "add-ons": [
+      {
+        "nama": "Extra Shot Espresso",
+        "harga": 4000
+      },
+      {
+        "nama": "Ganti Susu Oat",
+        "harga": 5000
+      }
+    ],
+    "favorit": true
+  },
+  {
+    "id": "M008",
+    "nama": "Nasi Rendang Sapi",
+    "tempat": "RM Padang Mini",
+    "lokasi": "Kantin FIB (Kansas)",
+    "kategori": "Makanan Berat",
+    "harga_dasar": 22000,
+    "add-ons": [
+      {
+        "nama": "Telur Balado",
+        "harga": 4000
+      },
+      {
+        "nama": "Perkedel",
+        "harga": 3000
+      },
+      {
+        "nama": "Sambal Ijo Ekstra",
+        "harga": 1500
+      }
+    ],
+    "favorit": false
+  },
+  {
+    "id": "M009",
+    "nama": "Gado-Gado Lontong",
+    "tempat": "Warung Ibu Siti",
+    "lokasi": "Kantin FIB (Kansas)",
+    "kategori": "Makanan Berat",
+    "harga_dasar": 14000,
+    "add-ons": [
+      {
+        "nama": "Telur Rebus",
+        "harga": 3500
+      },
+      {
+        "nama": "Tahu Tempe Ekstra",
+        "harga": 3000
+      }
+    ],
+    "favorit": false
+  },
+  {
+    "id": "M010",
+    "nama": "Pisang Goreng Madu",
+    "tempat": "Kios Jajanan Kansas",
+    "lokasi": "Kantin FIB (Kansas)",
+    "kategori": "Makanan Ringan",
+    "harga_dasar": 8000,
+    "add-ons": [
+      {
+        "nama": "Topping Cokelat Keju",
+        "harga": 3000
+      }
+    ],
+    "favorit": false
+  },
+  {
+    "id": "M011",
+    "nama": "Air Mineral 600 ml",
+    "tempat": "Kios Minuman Kansas",
+    "lokasi": "Kantin FIB (Kansas)",
+    "kategori": "Minuman",
+    "harga_dasar": 4000,
+    "add-ons": [],
+    "favorit": false
+  },
+  {
+    "id": "M012",
+    "nama": "Rice Bowl Chicken Katsu Teriyaki",
+    "tempat": "Bento Teknik",
+    "lokasi": "Kantin FT (Kantek)",
+    "kategori": "Makanan Berat",
+    "harga_dasar": 25000,
+    "add-ons": [
+      {
+        "nama": "Mayones Pedas",
+        "harga": 2000
+      },
+      {
+        "nama": "Tamago (Telur Gulung)",
+        "harga": 4500
+      }
+    ],
+    "favorit": true
+  },
+  {
+    "id": "M013",
+    "nama": "Siomay Bandung Komplit",
+    "tempat": "Siomay Kang Dedi",
+    "lokasi": "Kantin FT (Kantek)",
+    "kategori": "Makanan Ringan",
+    "harga_dasar": 12000,
+    "add-ons": [
+      {
+        "nama": "Telur Rebus",
+        "harga": 3500
+      },
+      {
+        "nama": "Tahu Putih Tambahan",
+        "harga": 2500
+      }
+    ],
+    "favorit": false
+  },
+  {
+    "id": "M014",
+    "nama": "Roti Bakar Cokelat Keju",
+    "tempat": "Toast Bar Kantek",
+    "lokasi": "Kantin FT (Kantek)",
+    "kategori": "Makanan Ringan",
+    "harga_dasar": 11000,
+    "add-ons": [
+      {
+        "nama": "Susu Kental Manis Ekstra",
+        "harga": 1500
+      },
+      {
+        "nama": "Selai Kacang",
+        "harga": 2500
+      }
+    ],
+    "favorit": false
+  },
+  {
+    "id": "M015",
+    "nama": "Jus Alpukat Cokelat",
+    "tempat": "Juice Station Kantek",
+    "lokasi": "Kantin FT (Kantek)",
+    "kategori": "Minuman",
+    "harga_dasar": 13000,
+    "add-ons": [],
+    "favorit": true
+  }
+]
