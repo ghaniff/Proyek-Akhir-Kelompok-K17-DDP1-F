@@ -598,3 +598,184 @@ def render_riwayat_dan_grafik(
                     }
 
     return None
+
+# ==============================================================================
+# ADAPTER KOMPATIBILITAS DENGAN app.py (MEMBER 3)
+# ==============================================================================
+
+def render_header(budget_data: dict) -> None:
+    """Merender header aplikasi yang dipanggil oleh app.py."""
+    st.title("🍽️ Canteen Budget & Meal Optimizer")
+    periode = str((budget_data or {}).get("periode_aktif", "harian")).capitalize()
+    st.caption(f"Asisten pengatur budget makan dan rekomendasi menu Kantin Fasilkom • Periode aktif: **{periode}**")
+
+
+def render_budget_summary(ringkasan: dict) -> None:
+    """Menjembatani struktur ringkasan budget app.py ke tampilan 4 metrik UI."""
+    budget_data = {
+        "total_budget": ringkasan.get("budget_periode", 0),
+    }
+    persen = float(ringkasan.get("persentase_terpakai", 0.0))
+    if ringkasan.get("sisa_periode", 0) < 0 or persen >= 0.8:
+        status = "Overbudget" if ringkasan.get("sisa_periode", 0) < 0 else "Mendekati Limit"
+    elif persen >= 0.5:
+        status = "Mendekati Limit"
+    else:
+        status = "Aman"
+
+    info_limit = {
+        "sisa_budget": ringkasan.get("sisa_periode", 0),
+        "sisa_hari": 1 if ringkasan.get("periode_aktif") == "harian" else 7,
+        "limit_hari_ini": ringkasan.get("limit_harian_efektif", 0),
+        "status": status,
+    }
+    render_budget_panel(budget_data=budget_data, info_limit=info_limit)
+
+
+def render_budget_form(budget_data: dict) -> dict | None:
+    """Menyediakan form pengaturan budget harian/mingguan/bulanan sesuai skema app.py."""
+    opsi_periode = ["harian", "mingguan", "bulanan"]
+    periode_sekarang = str((budget_data or {}).get("periode_aktif", "harian")).lower()
+    idx_periode = opsi_periode.index(periode_sekarang) if periode_sekarang in opsi_periode else 0
+
+    with st.form("ui_form_pengaturan_budget"):
+        col1, col2 = st.columns(2)
+        with col1:
+            periode_aktif = st.selectbox(
+                "Periode Aktif",
+                options=opsi_periode,
+                index=idx_periode,
+                format_func=lambda x: x.capitalize(),
+            )
+            budget_harian = st.number_input(
+                "Budget Harian (Rp)",
+                min_value=0,
+                step=5000,
+                value=int((budget_data or {}).get("budget_harian", 50000)),
+            )
+        with col2:
+            budget_mingguan = st.number_input(
+                "Budget Mingguan (Rp)",
+                min_value=0,
+                step=10000,
+                value=int((budget_data or {}).get("budget_mingguan", 300000)),
+            )
+            budget_bulanan = st.number_input(
+                "Budget Bulanan (Rp)",
+                min_value=0,
+                step=50000,
+                value=int((budget_data or {}).get("budget_bulanan", 1200000)),
+            )
+
+        if st.form_submit_button("Simpan Perubahan Budget", type="primary", use_container_width=True):
+            return {
+                "budget_harian": int(budget_harian),
+                "budget_mingguan": int(budget_mingguan),
+                "budget_bulanan": int(budget_bulanan),
+                "periode_aktif": periode_aktif,
+                "updated_at": date.today().isoformat(),
+            }
+    return None
+
+
+def render_paket_card(paket: dict, rank: int, limit_harian: int) -> bool:
+    """Merender 1 kartu paket rekomendasi untuk loop kolom di app.py."""
+    items = paket.get("items", []) if isinstance(paket.get("items"), list) else []
+    total_harga = int(round(float(paket.get("total_harga", 0))))
+    sisa = int(limit_harian) - total_harga
+
+    with st.container(border=True):
+        judul = f"Paket #{rank}" + (" ★ Optimal" if rank == 1 else "")
+        st.markdown(f"#### {judul}")
+        st.metric("Total Harga Paket", _format_rupiah(total_harga))
+        st.caption(f"Sisa limit setelah pilih: {_format_rupiah(sisa)}")
+        st.divider()
+
+        for item in items:
+            fav_mark = "★ " if bool(item.get("favorit", False)) else ""
+            st.markdown(f"**{fav_mark}{item.get('nama', 'Menu')}**")
+            st.caption(
+                f"{item.get('tempat', '-')} • {item.get('lokasi', '-')} "
+                f"({item.get('kategori', '-')}) — {_format_rupiah(item.get('harga_dasar', 0))}"
+            )
+
+        return st.button(
+            "Pilih & Catat Paket Ini",
+            key=f"ui_pilih_paket_{rank}",
+            type="primary" if rank == 1 else "secondary",
+            use_container_width=True,
+        )
+
+
+def render_tambah_menu_form(menus: list[dict]) -> dict | None:
+    """Wrapper render_form_tambah_menu agar cocok dengan pemanggilan di app.py."""
+    return render_form_tambah_menu()
+
+
+def render_manual_expense_form() -> dict | None:
+    """Form input pengeluaran manual yang kompatibel dengan DataManager.tambah_expense."""
+    with st.form("ui_form_pengeluaran_manual", clear_on_submit=True):
+        col1, col2 = st.columns(2)
+        with col1:
+            nama = st.text_input("Nama / Keterangan Pengeluaran*", placeholder="Contoh: Es Kopi Susu")
+            tanggal = st.date_input("Tanggal", value=date.today())
+            kategori = st.selectbox("Kategori", ["Makanan Berat", "Makanan Ringan", "Minuman", "Lainnya"])
+        with col2:
+            total_harga = st.number_input("Nominal (Rp)*", min_value=0, step=1000, value=10000)
+            lokasi = st.selectbox("Lokasi", ["Kantin Fasilkom", "Luar Fasilkom"])
+            catatan = st.text_input("Catatan (opsional)")
+
+        if st.form_submit_button("Simpan Pengeluaran Manual", type="primary", use_container_width=True):
+            if not nama.strip():
+                st.warning("Nama pengeluaran wajib diisi.")
+                return None
+            payload = {
+                "tanggal": tanggal.isoformat(),
+                "tipe": "manual",
+                "nama": nama.strip(),
+                "kategori": kategori,
+                "lokasi": lokasi,
+                "total_harga": int(total_harga),
+            }
+            if catatan.strip():
+                payload["catatan"] = catatan.strip()
+            return payload
+    return None
+
+
+def render_expense_history(expenses: list[dict]) -> str | None:
+    """Merender grafik harian + daftar transaksi yang mengembalikan ID transaksi saat tombol hapus diklik."""
+    rekap: dict[str, int] = {}
+    for exp in expenses:
+        tgl = str(exp.get("tanggal", "")).strip()
+        if tgl:
+            rekap[tgl] = rekap.get(tgl, 0) + int(round(float(exp.get("total_harga", exp.get("harga", 0)))))
+
+    if rekap:
+        st.markdown("**Grafik Pengeluaran Harian**")
+        df_harian = pd.DataFrame(
+            [{"Tanggal": tgl, "Total Pengeluaran (Rp)": total} for tgl, total in sorted(rekap.items())]
+        ).set_index("Tanggal")
+        st.bar_chart(df_harian)
+        st.divider()
+
+    if not expenses:
+        st.info("Belum ada riwayat transaksi pengeluaran.")
+        return None
+
+    for idx, exp in enumerate(reversed(expenses)):
+        exp_id = str(exp.get("id") or f"exp_{idx}")
+        nominal = exp.get("total_harga", exp.get("harga", 0))
+        with st.container(border=True):
+            col_info, col_nom, col_del = st.columns([4, 1.5, 1])
+            with col_info:
+                st.markdown(f"**{exp.get('nama', 'Pengeluaran')}**")
+                st.caption(
+                    f"`{exp_id}` • {exp.get('tanggal', '-')} • {exp.get('kategori', '-')} • {exp.get('lokasi', '-')}"
+                )
+            with col_nom:
+                st.metric("Total", _format_rupiah(nominal))
+            with col_del:
+                if st.button("🗑️ Hapus", key=f"ui_del_exp_{exp_id}_{idx}", use_container_width=True):
+                    return exp_id
+    return None
