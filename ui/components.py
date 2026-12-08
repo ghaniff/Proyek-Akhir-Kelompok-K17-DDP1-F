@@ -390,3 +390,104 @@ def render_form_tambah_menu() -> dict | None:
         "add-ons": addons_list,
         "favorit": False,
     }
+
+def render_rekomendasi_panel(limit_harian: int) -> dict:
+    """
+    Menampilkan kontrol filter rekomendasi paket makan berdasarkan sisa limit harian
+    dan mengembalikan dictionary parameter filter yang dipilih pengguna.
+    """
+    st.subheader("Rekomendasi Paket Makan")
+    st.caption(f"Sisa limit harian saat ini: **{_format_rupiah(limit_harian)}**")
+
+    col1, col2, col3, col4 = st.columns([1.5, 2, 1.5, 1.5])
+    with col1:
+        lokasi = st.selectbox(
+            "Lokasi",
+            options=["Semua", "Kantin Fasilkom", "Luar Fasilkom"],
+            key="rekom_lokasi",
+        )
+    with col2:
+        kategori_list = st.multiselect(
+            "Kategori Menu",
+            options=["Makanan Berat", "Makanan Ringan", "Minuman"],
+            default=[],
+            key="rekom_kategori",
+        )
+    with col3:
+        mode_favorit = st.selectbox(
+            "Mode Favorit",
+            options=["Semua", "Favorit", "Non-Favorit"],
+            key="rekom_favorit",
+        )
+    with col4:
+        jumlah_item = st.slider(
+            "Jumlah Item",
+            min_value=1,
+            max_value=3,
+            value=2,
+            key="rekom_jumlah_item",
+        )
+
+    return {
+        "limit_harian": int(limit_harian),
+        "lokasi": lokasi,
+        "kategori_list": kategori_list,
+        "mode_favorit": mode_favorit,
+        "jumlah_item": int(jumlah_item),
+    }
+
+
+def render_hasil_rekomendasi(paket_list: list[dict]) -> dict | None:
+    """
+    Menampilkan maksimal 3 kolom kartu paket rekomendasi lengkap dengan rincian menu,
+    total harga, dan tombol 'Pilih & Catat Paket Ini'.
+    """
+    if not paket_list:
+        st.info("Belum ada kombinasi paket yang sesuai dengan filter dan sisa limit harian.")
+        return None
+
+    tampil_paket = paket_list[:3]
+    cols = st.columns(len(tampil_paket))
+
+    for idx, (col, paket) in enumerate(zip(cols, tampil_paket), start=1):
+        items = paket.get("items", []) if isinstance(paket.get("items"), list) else []
+        try:
+            total_harga = int(round(float(paket.get("total_harga", 0))))
+        except (TypeError, ValueError):
+            total_harga = 0
+
+        with col:
+            with st.container(border=True):
+                judul = f"Paket #{idx}" + (" ★ Optimal" if idx == 1 else "")
+                st.markdown(f"#### {judul}")
+                st.metric("Total Harga Paket", _format_rupiah(total_harga))
+                st.divider()
+
+                for item in items:
+                    nama_item = str(item.get("nama", "Menu"))
+                    tempat_item = str(item.get("tempat", "-"))
+                    lokasi_item = str(item.get("lokasi", "-"))
+                    kategori_item = str(item.get("kategori", "-"))
+                    harga_item = item.get("harga_dasar", item.get("harga", 0))
+                    fav_mark = "★ " if bool(item.get("favorit", item.get("is_favorite", False))) else ""
+
+                    st.markdown(f"**{fav_mark}{nama_item}**")
+                    st.caption(
+                        f"{tempat_item} • {lokasi_item} ({kategori_item}) — {_format_rupiah(harga_item)}"
+                    )
+
+                if st.button(
+                    "Pilih & Catat Paket Ini",
+                    key=f"btn_pilih_paket_{idx}",
+                    type="primary" if idx == 1 else "secondary",
+                    use_container_width=True,
+                ):
+                    return {
+                        "action": "select_package",
+                        "package_index": idx - 1,
+                        "paket": paket,
+                        "items": items,
+                        "total_harga": total_harga,
+                    }
+
+    return None
