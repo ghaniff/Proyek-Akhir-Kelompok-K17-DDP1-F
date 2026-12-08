@@ -491,3 +491,110 @@ def render_hasil_rekomendasi(paket_list: list[dict]) -> dict | None:
                     }
 
     return None
+
+import pandas as pd
+
+
+def render_riwayat_dan_grafik(
+    expenses: list[dict],
+    rekap_harian: dict,
+    limit_harian: int,
+) -> dict | None:
+    """
+    Menampilkan:
+    1) Form cepat catat pengeluaran manual
+    2) Grafik batang pengeluaran harian (pandas.DataFrame + st.bar_chart)
+    3) Daftar riwayat transaksi lengkap dengan tombol hapus per transaksi
+    """
+    st.subheader("Catat Pengeluaran Manual")
+    with st.form("form_pengeluaran_manual_cepat", clear_on_submit=True):
+        col1, col2 = st.columns(2)
+        with col1:
+            nama_manual = st.text_input(
+                "Nama Pengeluaran",
+                placeholder="Contoh: Es Kopi Susu / Jajan Sore",
+                key="riwayat_manual_nama",
+            )
+            lokasi_manual = st.selectbox(
+                "Lokasi",
+                options=["Kantin Fasilkom", "Luar Fasilkom"],
+                key="riwayat_manual_lokasi",
+            )
+        with col2:
+            kategori_manual = st.selectbox(
+                "Kategori",
+                options=["Makanan Berat", "Makanan Ringan", "Minuman"],
+                key="riwayat_manual_kategori",
+            )
+            harga_manual = st.number_input(
+                "Harga (Rp)",
+                min_value=0,
+                step=1000,
+                value=10000,
+                key="riwayat_manual_harga",
+            )
+
+        submit_manual = st.form_submit_button("Simpan Pengeluaran", type="primary")
+
+    if submit_manual:
+        nama_bersih = nama_manual.strip()
+        if not nama_bersih:
+            st.warning("Nama pengeluaran wajib diisi.")
+        else:
+            return {
+                "action": "add_manual_expense",
+                "nama": nama_bersih,
+                "lokasi": lokasi_manual,
+                "kategori": kategori_manual,
+                "total_harga": int(harga_manual),
+            }
+
+    st.divider()
+    st.subheader("Grafik Pengeluaran Harian")
+    st.info(f"Batas aman pengeluaran harian saat ini: **{_format_rupiah(limit_harian)}**")
+
+    if rekap_harian:
+        df_harian = pd.DataFrame(
+            [
+                {"Tanggal": str(tgl), "Total Pengeluaran (Rp)": int(total)}
+                for tgl, total in sorted(rekap_harian.items())
+            ]
+        ).set_index("Tanggal")
+        st.bar_chart(df_harian)
+    else:
+        st.caption("Belum ada data pengeluaran harian untuk ditampilkan pada grafik.")
+
+    st.divider()
+    st.subheader("Riwayat Transaksi")
+
+    if not expenses:
+        st.info("Belum ada riwayat transaksi yang tercatat.")
+        return None
+
+    for idx, exp in enumerate(reversed(expenses)):
+        exp_id = str(exp.get("id") or f"exp_{idx}")
+        nama_exp = str(exp.get("nama", "Pengeluaran"))
+        tanggal_exp = str(exp.get("tanggal", "-"))
+        lokasi_exp = str(exp.get("lokasi", "-"))
+        kategori_exp = str(exp.get("kategori", "-"))
+        nominal_exp = exp.get("total_harga", exp.get("harga", 0))
+
+        with st.container(border=True):
+            col_info, col_nominal, col_hapus = st.columns([4, 1.5, 1])
+            with col_info:
+                st.markdown(f"**{nama_exp}**")
+                st.caption(f"{tanggal_exp} • {lokasi_exp} • {kategori_exp}")
+            with col_nominal:
+                st.metric("Total", _format_rupiah(nominal_exp))
+            with col_hapus:
+                if st.button(
+                    "Hapus",
+                    key=f"btn_del_exp_{exp_id}_{idx}",
+                    use_container_width=True,
+                ):
+                    return {
+                        "action": "delete_expense",
+                        "expense_id": exp_id,
+                    }
+
+    return None
