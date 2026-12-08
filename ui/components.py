@@ -313,3 +313,80 @@ def render_selected_meal_panel(
             }
 
     return None
+
+def render_form_tambah_menu() -> dict | None:
+    """
+    Menampilkan form untuk menambah menu baru (Kantin Fasilkom atau Luar Fasilkom)
+    beserta parsing teks add-ons dinamis menjadi list[dict].
+    """
+    st.subheader("Tambah Menu Baru")
+
+    with st.form("form_tambah_menu", clear_on_submit=True):
+        nama = st.text_input("Nama Menu", placeholder="Contoh: Nasi Goreng Spesial")
+        tempat = st.text_input("Nama Stan / Warung", placeholder="Contoh: Warung Bu Ani")
+
+        col_lok, col_kat = st.columns(2)
+        with col_lok:
+            lokasi = st.selectbox(
+                "Lokasi",
+                ["Kantin Fasilkom", "Luar Fasilkom"],
+                key="tambah_menu_lokasi",
+            )
+        with col_kat:
+            kategori = st.selectbox(
+                "Kategori",
+                ["Makanan Berat", "Makanan Ringan", "Minuman"],
+                key="tambah_menu_kategori",
+            )
+
+        harga_dasar = st.number_input(
+            "Harga Dasar (Rp)",
+            min_value=0,
+            step=1000,
+            value=10000,
+            key="tambah_menu_harga_dasar",
+        )
+
+        addons_teks = st.text_input(
+            "Opsi Add-ons (opsional)",
+            placeholder="Contoh: Tambah Telur: 4000, Ekstra Nasi: 3000",
+            key="tambah_menu_addons_teks",
+        )
+
+        submitted = st.form_submit_button("Simpan Menu Baru", type="primary")
+
+    if not submitted:
+        return None
+
+    nama_bersih = nama.strip()
+    tempat_bersih = tempat.strip()
+    if not nama_bersih or not tempat_bersih:
+        st.warning("Nama menu dan nama stan/warung wajib diisi.")
+        return None
+
+    addons_list: list[dict] = []
+    if addons_teks.strip():
+        for potongan in addons_teks.split(","):
+            bagian = potongan.strip()
+            if not bagian or ":" not in bagian:
+                continue
+            nama_addon, harga_teks = bagian.split(":", 1)
+            nama_addon_bersih = nama_addon.strip()
+            harga_angka = "".join(ch for ch in harga_teks if ch.isdigit())
+            if nama_addon_bersih and harga_angka:
+                addons_list.append(
+                    {
+                        "nama": nama_addon_bersih,
+                        "harga": int(harga_angka),
+                    }
+                )
+
+    return {
+        "nama": nama_bersih,
+        "tempat": tempat_bersih,
+        "lokasi": lokasi,
+        "kategori": kategori,
+        "harga_dasar": int(harga_dasar),
+        "add-ons": addons_list,
+        "favorit": False,
+    }
