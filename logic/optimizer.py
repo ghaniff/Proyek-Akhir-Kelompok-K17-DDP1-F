@@ -102,35 +102,49 @@ class MealOptimizer:
     # C. Filter dan sort menu
     # ---------------------------------------------------------
     def filter_dan_sort_menu(self, menus, lokasi="Semua", kategori="Semua",
-                             mode_favorit="Semua", sort_by="harga_asc"):
+                             mode_favorit="Semua", sort_by="harga_asc",
+                             kategori_list=None):
         """
-        lokasi       : "Semua", "Kantin Fasilkom", atau "Luar Fasilkom"
-        kategori     : "Semua", "Makanan Berat", "Makanan Ringan", "Minuman"
-        mode_favorit : "Semua", "Favorit", atau "Non-Favorit"
-        sort_by      : "harga_asc", "harga_desc", atau "nama_asc"
-        return       : list menu yang sudah difilter dan diurutkan
+        lokasi        : "Semua", "Kantin Fasilkom", atau lokasi spesifik
+        kategori      : "Semua", "Makanan Berat", "Makanan Ringan", "Minuman"
+        kategori_list : list kategori (opsional, diprioritaskan jika diisi)
+        mode_favorit  : "Semua", "Favorit", "Favorit Saja", "Prioritas Favorit", atau "Non-Favorit"
+        sort_by       : "harga_asc", "harga_desc", atau "nama_asc"
+        return        : list menu yang sudah difilter dan diurutkan
         """
         if not menus:
             return []
 
+        kategori_set = {k for k in (kategori_list or []) if k}
+
         hasil = []
         for menu in menus:
-            if lokasi != "Semua" and menu["lokasi"] != lokasi:
+            if not isinstance(menu, dict):
                 continue
-            if kategori != "Semua" and menu["kategori"] != kategori:
+            if lokasi and lokasi != "Semua" and menu.get("lokasi") != lokasi:
                 continue
-            if mode_favorit == "Favorit" and not menu["favorit"]:
+            if kategori_set:
+                if menu.get("kategori") not in kategori_set:
+                    continue
+            elif kategori and kategori != "Semua" and menu.get("kategori") != kategori:
                 continue
-            if mode_favorit == "Non-Favorit" and menu["favorit"]:
+
+            is_fav = bool(menu.get("favorit", False))
+            if mode_favorit in ("Favorit", "Favorit Saja") and not is_fav:
+                continue
+            if mode_favorit == "Non-Favorit" and is_fav:
                 continue
             hasil.append(menu)
 
         if sort_by == "harga_desc":
-            hasil.sort(key=lambda m: m["harga_dasar"], reverse=True)
+            hasil.sort(key=lambda m: int(m.get("harga_dasar", 0)), reverse=True)
         elif sort_by == "nama_asc":
-            hasil.sort(key=lambda m: m["nama"].lower())
+            hasil.sort(key=lambda m: str(m.get("nama", "")).lower())
         else:
-            hasil.sort(key=lambda m: m["harga_dasar"])
+            hasil.sort(key=lambda m: int(m.get("harga_dasar", 0)))
+
+        if mode_favorit == "Prioritas Favorit":
+            hasil.sort(key=lambda m: not bool(m.get("favorit", False)))
 
         return hasil
 
