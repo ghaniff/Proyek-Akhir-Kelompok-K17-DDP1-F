@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 import streamlit as st
 
 
@@ -11,7 +11,11 @@ def _format_rupiah(nominal: float | int) -> str:
     return f"Rp {nilai:,}".replace(",", ".")
 
 
-def render_budget_panel(budget_data: dict, info_limit: dict) -> dict | None:
+def render_budget_panel(
+    budget_data: dict,
+    info_limit: dict,
+    show_form: bool = True,
+) -> dict | None:
     """
     Menampilkan panel ringkasan budget (4 metrik + status limit) dan form pengaturan budget.
     Mengembalikan dict berisi pengaturan baru jika form disimpan, atau None jika tidak disubmit.
@@ -46,6 +50,9 @@ def render_budget_panel(budget_data: dict, info_limit: dict) -> dict | None:
         st.warning(f"Status Budget: {status_limit}")
     else:
         st.success(f"Status Budget: {status_limit}")
+
+    if not show_form:
+        return None
 
     # Form expander untuk mengubah pengaturan budget & rentang tanggal
     tgl_mulai_awal = budget_data.get("tgl_mulai", date.today())
@@ -606,8 +613,16 @@ def render_riwayat_dan_grafik(
 def render_header(budget_data: dict) -> None:
     """Merender header aplikasi yang dipanggil oleh app.py."""
     st.title("🍽️ Canteen Budget & Meal Optimizer")
-    periode = str((budget_data or {}).get("periode_aktif", "harian")).capitalize()
-    st.caption(f"Asisten pengatur budget makan dan rekomendasi menu Kantin Fasilkom • Periode aktif: **{periode}**")
+    data = budget_data or {}
+    tgl_mulai = data.get("tgl_mulai")
+    tgl_selesai = data.get("tgl_selesai")
+    if tgl_mulai and tgl_selesai:
+        st.caption(
+            f"Asisten pengatur budget makan dan rekomendasi menu Kantin Fasilkom • "
+            f"Periode: **{tgl_mulai} s.d. {tgl_selesai}**"
+        )
+    else:
+        st.caption("Asisten pengatur budget makan dan rekomendasi menu Kantin Fasilkom")
 
 
 def render_budget_summary(ringkasan: dict) -> None:
@@ -616,64 +631,69 @@ def render_budget_summary(ringkasan: dict) -> None:
         "total_budget": ringkasan.get("budget_periode", 0),
     }
     persen = float(ringkasan.get("persentase_terpakai", 0.0))
-    if ringkasan.get("sisa_periode", 0) < 0 or persen >= 0.8:
-        status = "Overbudget" if ringkasan.get("sisa_periode", 0) < 0 else "Mendekati Limit"
-    elif persen >= 0.5:
-        status = "Mendekati Limit"
-    else:
-        status = "Aman"
+    status = ringkasan.get("status")
+    if not status:
+        if ringkasan.get("sisa_periode", 0) < 0 or persen >= 0.8:
+            status = "Overbudget" if ringkasan.get("sisa_periode", 0) < 0 else "Mendekati Limit"
+        elif persen >= 0.5:
+            status = "Mendekati Limit"
+        else:
+            status = "Aman"
 
     info_limit = {
         "sisa_budget": ringkasan.get("sisa_periode", 0),
-        "sisa_hari": 1 if ringkasan.get("periode_aktif") == "harian" else 7,
+        "sisa_hari": ringkasan.get("sisa_hari", 1),
         "limit_hari_ini": ringkasan.get("limit_harian_efektif", 0),
         "status": status,
     }
-    render_budget_panel(budget_data=budget_data, info_limit=info_limit)
+    render_budget_panel(budget_data=budget_data, info_limit=info_limit, show_form=False)
+
+
+def _parse_date_or_default(raw_val: object, fallback: date) -> date:
+    """Mengonversi nilai tanggal dari dict ke objek date dengan aman."""
+    if isinstance(raw_val, date):
+        return raw_val
+    if isinstance(raw_val, str) and raw_val.strip():
+        try:
+            return date.fromisoformat(raw_val.strip()[:10])
+        except ValueError:
+            return fallback
+    return fallback
 
 
 def render_budget_form(budget_data: dict) -> dict | None:
-    """Menyediakan form pengaturan budget harian/mingguan/bulanan sesuai skema app.py."""
-    opsi_periode = ["harian", "mingguan", "bulanan"]
-    periode_sekarang = str((budget_data or {}).get("periode_aktif", "harian")).lower()
-    idx_periode = opsi_periode.index(periode_sekarang) if periode_sekarang in opsi_periode else 0
+    """Menyediakan form pengaturan budget 1 periode dan rentang tanggal mulai/selesai."""
+    data = budget_data or {}
+    hari_ini = date.today()
+    default_total = max(
+        0,
+        int(round(float(data.get("total_budget", data.get("budget_mingguan", 300000))))),
+    )
+    default_mulai = _parse_date_or_default(data.get("tgl_mulai"), hari_ini)
+    default_selesai = _parse_date_or_default(
+        data.get("tgl_selesai"),
+        max(default_mulai, hari_ini + timedelta(days=6)),
+    )
 
     with st.form("ui_form_pengaturan_budget"):
+        total_budget = st.number_input(
+            "Budget untuk 1 Periode (Rp)",
+            min_value=0,
+            step=10000,
+            value=default_total,
+        )
         col1, col2 = st.columns(2)
         with col1:
-            periode_aktif = st.selectbox(
-                "Periode Aktif",
-                options=opsi_periode,
-                index=idx_periode,
-                format_func=lambda x: x.capitalize(),
-            )
-            budget_harian = st.number_input(
-                "Budget Harian (Rp)",
-                min_value=0,
-                step=5000,
-                value=int((budget_data or {}).get("budget_harian", 50000)),
-            )
+            tgl_mulai = st.date_input("Tanggal Mulai", value=default_mulai)
         with col2:
-            budget_mingguan = st.number_input(
-                "Budget Mingguan (Rp)",
-                min_value=0,
-                step=10000,
-                value=int((budget_data or {}).get("budget_mingguan", 300000)),
-            )
-            budget_bulanan = st.number_input(
-                "Budget Bulanan (Rp)",
-                min_value=0,
-                step=50000,
-                value=int((budget_data or {}).get("budget_bulanan", 1200000)),
-            )
+            tgl_selesai = st.date_input("Tanggal Selesai", value=default_selesai)
 
-        if st.form_submit_button("Simpan Perubahan Budget", type="primary", use_container_width=True):
+        if st.form_submit_button("Simpan Budget & Periode", type="primary", use_container_width=True):
             return {
-                "budget_harian": int(budget_harian),
-                "budget_mingguan": int(budget_mingguan),
-                "budget_bulanan": int(budget_bulanan),
-                "periode_aktif": periode_aktif,
-                "updated_at": date.today().isoformat(),
+                "total_budget": int(total_budget),
+                "tgl_mulai": tgl_mulai.isoformat(),
+                "tgl_selesai": tgl_selesai.isoformat(),
+                "updated_at": hari_ini.isoformat(),
             }
     return None
 

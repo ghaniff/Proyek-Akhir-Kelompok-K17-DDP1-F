@@ -5,14 +5,14 @@ import logging
 import os
 import re
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 _ID_PATTERN = re.compile(r"^M(\d+)$")
 _REQUIRED_TEXT_FIELDS = ("nama", "tempat", "lokasi", "kategori")
-_BUDGET_NUMERIC_FIELDS = ("budget_harian", "budget_mingguan", "budget_bulanan")
+_BUDGET_NUMERIC_FIELDS = ("total_budget", "budget_harian", "budget_mingguan", "budget_bulanan")
 _EXPENSE_NUMERIC_FIELDS = ("total_harga", "harga", "nominal")
 
 
@@ -161,12 +161,16 @@ class DataManager:
     @staticmethod
     def _default_budget() -> dict:
         """Mengembalikan struktur nilai default untuk data/budget.json."""
+        hari_ini = date.today()
         return {
+            "total_budget": 300000,
+            "tgl_mulai": hari_ini.isoformat(),
+            "tgl_selesai": (hari_ini + timedelta(days=6)).isoformat(),
             "budget_harian": 50000,
             "budget_mingguan": 300000,
             "budget_bulanan": 1200000,
             "periode_aktif": "harian",
-            "updated_at": date.today().isoformat(),
+            "updated_at": hari_ini.isoformat(),
         }
 
     @staticmethod
@@ -279,6 +283,14 @@ class DataManager:
         for field in _BUDGET_NUMERIC_FIELDS:
             if field in data_to_save and not self._is_non_negative_number(data_to_save[field]):
                 raise ValueError(f"Field '{field}' wajib berupa angka >= 0.")
+
+        if "tgl_mulai" in data_to_save:
+            data_to_save["tgl_mulai"] = self._normalize_tanggal(data_to_save["tgl_mulai"])
+        if "tgl_selesai" in data_to_save:
+            data_to_save["tgl_selesai"] = self._normalize_tanggal(data_to_save["tgl_selesai"])
+        if "tgl_mulai" in data_to_save and "tgl_selesai" in data_to_save:
+            if date.fromisoformat(data_to_save["tgl_selesai"]) < date.fromisoformat(data_to_save["tgl_mulai"]):
+                raise ValueError("Tanggal selesai tidak boleh lebih awal dari tanggal mulai.")
 
         updated_at = data_to_save.get("updated_at")
         if updated_at is None or (isinstance(updated_at, str) and not updated_at.strip()):

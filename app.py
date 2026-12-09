@@ -151,29 +151,22 @@ def hitung_ringkasan_budget(
     expenses: list[dict],
     optimizer: Any | None = None,
 ) -> dict[str, Any]:
-    """Menghitung metrik pengeluaran harian, mingguan, bulanan, dan sisa limit efektif."""
-    required_keys = {
-        "periode_aktif",
-        "budget_periode",
-        "terpakai_periode",
-        "sisa_periode",
-        "budget_harian",
-        "pengeluaran_hari_ini",
-        "sisa_harian",
-        "limit_harian_efektif",
-        "persentase_terpakai",
-    }
-    if optimizer is not None and callable(getattr(optimizer, "hitung_status_budget", None)):
-        hasil_optimizer = optimizer.hitung_status_budget(budget_data, expenses)
-        if isinstance(hasil_optimizer, dict) and required_keys.issubset(hasil_optimizer.keys()):
-            return hasil_optimizer
-
+    """Menghitung metrik pengeluaran untuk 1 periode tanggal dan sisa limit harian."""
     today = date.today()
-    start_of_week = today - timedelta(days=today.weekday())
+    tgl_mulai = _parse_expense_date(budget_data.get("tgl_mulai")) or today
+    tgl_selesai = _parse_expense_date(budget_data.get("tgl_selesai")) or max(
+        tgl_mulai, today + timedelta(days=6)
+    )
+    if tgl_selesai < tgl_mulai:
+        tgl_selesai = tgl_mulai
+
+    raw_total = budget_data.get("total_budget")
+    if raw_total is None:
+        raw_total = budget_data.get("budget_mingguan", budget_data.get("budget_harian", 300000))
+    budget_periode = max(0, int(round(float(raw_total))))
 
     pengeluaran_hari_ini = 0
-    pengeluaran_minggu_ini = 0
-    pengeluaran_bulan_ini = 0
+    terpakai_periode = 0
 
     for expense in expenses:
         if not isinstance(expense, dict):
@@ -184,49 +177,48 @@ def hitung_ringkasan_budget(
         nominal = _extract_expense_amount(expense)
         if tgl == today:
             pengeluaran_hari_ini += nominal
-        if start_of_week <= tgl <= today:
-            pengeluaran_minggu_ini += nominal
-        if tgl.year == today.year and tgl.month == today.month:
-            pengeluaran_bulan_ini += nominal
+        if tgl_mulai <= tgl <= tgl_selesai:
+            terpakai_periode += nominal
 
-    periode_aktif = str(budget_data.get("periode_aktif", "harian")).lower()
-    if periode_aktif not in ("harian", "mingguan", "bulanan"):
-        periode_aktif = "harian"
-
-    budget_harian = int(round(float(budget_data.get("budget_harian", 50000))))
-    budget_mingguan = int(round(float(budget_data.get("budget_mingguan", 300000))))
-    budget_bulanan = int(round(float(budget_data.get("budget_bulanan", 1200000))))
-
-    mapping_periode = {
-        "harian": (budget_harian, pengeluaran_hari_ini),
-        "mingguan": (budget_mingguan, pengeluaran_minggu_ini),
-        "bulanan": (budget_bulanan, pengeluaran_bulan_ini),
-    }
-    budget_periode, terpakai_periode = mapping_periode[periode_aktif]
-    sisa_periode = budget_periode - terpakai_periode
-    sisa_harian = budget_harian - pengeluaran_hari_ini
-
-    if periode_aktif == "harian":
-        limit_harian_efektif = max(0, sisa_harian)
+    tgl_acu = max(today, tgl_mulai)
+    if optimizer is not None and callable(getattr(optimizer, "hitung_limit_harian", None)):
+        hasil_limit = optimizer.hitung_limit_harian(
+            total_budget=budget_periode,
+            total_terpakai=terpakai_periode,
+            tgl_mulai=tgl_mulai.isoformat(),
+            tgl_selesai=tgl_selesai.isoformat(),
+            tgl_sekarang=tgl_acu.isoformat(),
+        )
+        sisa_periode = int(hasil_limit.get("sisa_budget", budget_periode - terpakai_periode))
+        sisa_hari = max(1, int(hasil_limit.get("sisa_hari", 1)))
+        limit_harian_efektif = max(0, int(hasil_limit.get("limit_harian", 0)))
+        status = str(hasil_limit.get("status", "Aman"))
     else:
-        limit_harian_efektif = max(0, min(sisa_harian, sisa_periode))
+        sisa_periode = budget_periode - terpakai_periode
+        sisa_hari = max(1, (tgl_selesai - tgl_acu).days + 1)
+        limit_harian_efektif = max(0, sisa_periode // sisa_hari) if sisa_periode > 0 else 0
+        if budget_periode > 0 and sisa_periode >= 0.5 * budget_periode:
+            status = "Aman"
+        elif budget_periode > 0 and sisa_periode >= 0.2 * budget_periode:
+            status = "Mendekati Limit"
+        else:
+            status = "Overbudget"
 
     persentase_terpakai = (terpakai_periode / budget_periode) if budget_periode > 0 else 0.0
 
     return {
-        "periode_aktif": periode_aktif,
+        "periode_aktif": f"{tgl_mulai.isoformat()} s.d. {tgl_selesai.isoformat()}",
+        "tgl_mulai": tgl_mulai.isoformat(),
+        "tgl_selesai": tgl_selesai.isoformat(),
         "budget_periode": budget_periode,
         "terpakai_periode": terpakai_periode,
         "sisa_periode": sisa_periode,
-        "budget_harian": budget_harian,
-        "budget_mingguan": budget_mingguan,
-        "budget_bulanan": budget_bulanan,
+        "sisa_hari": sisa_hari,
         "pengeluaran_hari_ini": pengeluaran_hari_ini,
-        "pengeluaran_minggu_ini": pengeluaran_minggu_ini,
-        "pengeluaran_bulan_ini": pengeluaran_bulan_ini,
-        "sisa_harian": sisa_harian,
+        "sisa_harian": limit_harian_efektif - pengeluaran_hari_ini,
         "limit_harian_efektif": limit_harian_efektif,
         "persentase_terpakai": persentase_terpakai,
+        "status": status,
     }
 
 
@@ -273,111 +265,86 @@ def _render_budget_summary_section(ringkasan: dict[str, Any]) -> None:
     """Merender ringkasan metrik budget aktif dan progress pemakaian."""
     if ui_components is not None and callable(getattr(ui_components, "render_budget_summary", None)):
         ui_components.render_budget_summary(ringkasan)
-        return
+    else:
+        col1, col2, col3, col4 = st.columns(4)
+        with col1:
+            st.metric(label="Total Budget", value=format_rupiah(ringkasan["budget_periode"]))
+        with col2:
+            st.metric(label="Sisa Budget", value=format_rupiah(ringkasan["sisa_periode"]))
+        with col3:
+            st.metric(label="Sisa Hari", value=f"{ringkasan['sisa_hari']} hari")
+        with col4:
+            st.metric(label="Limit Hari Ini", value=format_rupiah(ringkasan["limit_harian_efektif"]))
 
-    periode_label = ringkasan["periode_aktif"].capitalize()
-    col1, col2, col3, col4 = st.columns(4)
-
-    with col1:
-        st.metric(
-            label=f"Budget {periode_label}",
-            value=format_rupiah(ringkasan["budget_periode"]),
-        )
-    with col2:
-        delta_hari = (
-            f"Hari ini: {format_rupiah(ringkasan['pengeluaran_hari_ini'])}"
-            if ringkasan["periode_aktif"] != "harian"
-            else None
-        )
-        st.metric(
-            label=f"Terpakai ({periode_label})",
-            value=format_rupiah(ringkasan["terpakai_periode"]),
-            delta=delta_hari,
-            delta_color="off",
-        )
-    with col3:
-        st.metric(
-            label=f"Sisa Budget {periode_label}",
-            value=format_rupiah(ringkasan["sisa_periode"]),
-        )
-    with col4:
-        st.metric(
-            label="Sisa Limit Harian",
-            value=format_rupiah(ringkasan["limit_harian_efektif"]),
-        )
+        if ringkasan["sisa_periode"] < 0:
+            st.warning(
+                "Pengeluaran Anda saat ini melebihi batas budget yang ditetapkan. "
+                "Pertimbangkan menyesuaikan budget atau memilih menu yang lebih hemat."
+            )
 
     rasio = min(max(float(ringkasan["persentase_terpakai"]), 0.0), 1.0)
     persen = int(round(float(ringkasan["persentase_terpakai"]) * 100))
-    st.progress(rasio, text=f"Pemakaian budget {ringkasan['periode_aktif']}: {persen}%")
-
-    if ringkasan["sisa_periode"] < 0 or ringkasan["sisa_harian"] < 0:
-        st.warning(
-            "Pengeluaran Anda saat ini melebihi batas budget yang ditetapkan. "
-            "Pertimbangkan menyesuaikan budget atau memilih menu yang lebih hemat."
-        )
+    st.progress(
+        rasio,
+        text=(
+            f"Terpakai pada periode {ringkasan['tgl_mulai']} s.d. {ringkasan['tgl_selesai']}: "
+            f"{format_rupiah(ringkasan['terpakai_periode'])} ({persen}%)"
+        ),
+    )
 
 
 def _render_budget_form_section(dm: DataManager, budget_data: dict) -> None:
-    """Merender form pengaturan budget dan menyimpan perubahannya ke JSON."""
-    st.subheader("Pengaturan Budget")
+    """Merender satu form pengaturan budget 1 periode dan rentang tanggalnya."""
+    st.subheader("Pengaturan Budget & Periode")
 
     submitted_data: dict | None = None
     if ui_components is not None and callable(getattr(ui_components, "render_budget_form", None)):
         submitted_data = ui_components.render_budget_form(budget_data)
     else:
-        opsi_periode = ["harian", "mingguan", "bulanan"]
-        periode_sekarang = str(budget_data.get("periode_aktif", "harian")).lower()
-        idx_periode = opsi_periode.index(periode_sekarang) if periode_sekarang in opsi_periode else 0
-
-        default_harian = max(0, int(round(float(budget_data.get("budget_harian", 50000)))))
-        default_mingguan = max(0, int(round(float(budget_data.get("budget_mingguan", 300000)))))
-        default_bulanan = max(0, int(round(float(budget_data.get("budget_bulanan", 1200000)))))
+        hari_ini = date.today()
+        default_total = max(
+            0,
+            int(round(float(budget_data.get("total_budget", budget_data.get("budget_mingguan", 300000))))),
+        )
+        default_mulai = _parse_expense_date(budget_data.get("tgl_mulai")) or hari_ini
+        default_selesai = _parse_expense_date(budget_data.get("tgl_selesai")) or max(
+            default_mulai, hari_ini + timedelta(days=6)
+        )
 
         with st.form("form_pengaturan_budget"):
+            total_budget = st.number_input(
+                "Budget untuk 1 Periode (Rp)",
+                min_value=0,
+                step=10000,
+                value=default_total,
+            )
             col_a, col_b = st.columns(2)
             with col_a:
-                periode_aktif = st.selectbox(
-                    "Periode Aktif",
-                    options=opsi_periode,
-                    index=idx_periode,
-                    format_func=lambda item: item.capitalize(),
-                )
-                budget_harian = st.number_input(
-                    "Budget Harian (Rp)",
-                    min_value=0,
-                    step=5000,
-                    value=default_harian,
-                )
+                tgl_mulai = st.date_input("Tanggal Mulai", value=default_mulai)
             with col_b:
-                budget_mingguan = st.number_input(
-                    "Budget Mingguan (Rp)",
-                    min_value=0,
-                    step=10000,
-                    value=default_mingguan,
-                )
-                budget_bulanan = st.number_input(
-                    "Budget Bulanan (Rp)",
-                    min_value=0,
-                    step=50000,
-                    value=default_bulanan,
-                )
+                tgl_selesai = st.date_input("Tanggal Selesai", value=default_selesai)
 
-            disubmit = st.form_submit_button("Simpan Perubahan Budget", use_container_width=True)
-            if disubmit:
+            if st.form_submit_button("Simpan Budget & Periode", use_container_width=True):
                 submitted_data = {
-                    "budget_harian": int(budget_harian),
-                    "budget_mingguan": int(budget_mingguan),
-                    "budget_bulanan": int(budget_bulanan),
-                    "periode_aktif": periode_aktif,
-                    "updated_at": date.today().isoformat(),
+                    "total_budget": int(total_budget),
+                    "tgl_mulai": tgl_mulai.isoformat(),
+                    "tgl_selesai": tgl_selesai.isoformat(),
+                    "updated_at": hari_ini.isoformat(),
                 }
 
     if submitted_data is not None:
+        tgl_mulai_val = _parse_expense_date(submitted_data.get("tgl_mulai"))
+        tgl_selesai_val = _parse_expense_date(submitted_data.get("tgl_selesai"))
+        if tgl_mulai_val is not None and tgl_selesai_val is not None and tgl_selesai_val < tgl_mulai_val:
+            st.error("Tanggal selesai tidak boleh lebih awal dari tanggal mulai.")
+            return
+
         try:
-            dm.save_budget(submitted_data)
+            payload = {**budget_data, **submitted_data}
+            dm.save_budget(payload)
             set_flash_message(
                 "success",
-                "Pengaturan budget berhasil disimpan dan tampilan diperbarui.",
+                "Pengaturan budget dan periode tanggal berhasil disimpan.",
                 icon="💰",
             )
             st.rerun()
@@ -1078,7 +1045,9 @@ def main() -> None:
 
     with st.sidebar:
         st.header("Status Aplikasi")
-        st.write(f"**Periode Aktif:** {str(budget_data.get('periode_aktif', 'harian')).capitalize()}")
+        tgl_mulai_sb = budget_data.get("tgl_mulai", "-")
+        tgl_selesai_sb = budget_data.get("tgl_selesai", "-")
+        st.write(f"**Periode Budget:** {tgl_mulai_sb} s.d. {tgl_selesai_sb}")
         st.write(f"**Pembaruan Budget:** {budget_data.get('updated_at', '-')}")
         if USING_FALLBACK_OPTIMIZER or USING_FALLBACK_UI:
             st.divider()

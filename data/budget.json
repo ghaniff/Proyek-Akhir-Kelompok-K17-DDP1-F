@@ -1,7 +1,7 @@
 {
-  "budget_harian": 50000,
+  "budget_harian": 20000,
   "budget_mingguan": 300000,
   "budget_bulanan": 1200000,
-  "periode_aktif": "harian",
-  "updated_at": "2026-12-08"
+  "periode_aktif": "mingguan",
+  "updated_at": "2026-12-09"
 }
