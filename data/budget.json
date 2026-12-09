@@ -1,4 +1,9 @@
 {
+  "total_budget": 300000,
+  "tgl_mulai": "2026-12-09",
+  "tgl_selesai": "2026-12-15",
+  "custom_hari_ini": null,
+  "custom_tanggal": null,
   "budget_harian": 20000,
   "budget_mingguan": 300000,
   "budget_bulanan": 1200000,

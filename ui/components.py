@@ -612,13 +612,13 @@ def render_riwayat_dan_grafik(
 
 def render_header(budget_data: dict) -> None:
     """Merender header aplikasi yang dipanggil oleh app.py."""
-    st.title("🍽️ Canteen Budget & Meal Optimizer")
+    st.title("🍽️ MAKAPANI?")
     data = budget_data or {}
     tgl_mulai = data.get("tgl_mulai")
     tgl_selesai = data.get("tgl_selesai")
     if tgl_mulai and tgl_selesai:
         st.caption(
-            f"Asisten pengatur budget makan dan rekomendasi menu Kantin Fasilkom • "
+            f"Makan Apa Hari Ini? Asisten pengatur budget makan dan rekomendasi menu Kantin Fasilkom • "
             f"Periode: **{tgl_mulai} s.d. {tgl_selesai}**"
         )
     else:
@@ -648,6 +648,24 @@ def render_budget_summary(ringkasan: dict) -> None:
     }
     render_budget_panel(budget_data=budget_data, info_limit=info_limit, show_form=False)
 
+    if ringkasan.get("custom_aktif"):
+        target_hari_ini = int(ringkasan.get("target_hari_ini", 0))
+        pengeluaran_hari_ini = int(ringkasan.get("pengeluaran_hari_ini", 0))
+        sisa_hari = int(ringkasan.get("sisa_hari", 1))
+        limit_berikutnya = int(ringkasan.get("limit_hari_berikutnya", 0))
+        if sisa_hari > 1:
+            st.info(
+                f"🎯 Budget custom hari ini: **{_format_rupiah(target_hari_ini)}** "
+                f"(terpakai hari ini: {_format_rupiah(pengeluaran_hari_ini)}). "
+                f"Estimasi limit untuk **{sisa_hari - 1} hari berikutnya**: "
+                f"**{_format_rupiah(limit_berikutnya)}/hari**."
+            )
+        else:
+            st.info(
+                f"🎯 Budget custom hari ini: **{_format_rupiah(target_hari_ini)}** "
+                f"(terpakai hari ini: {_format_rupiah(pengeluaran_hari_ini)})."
+            )
+
 
 def _parse_date_or_default(raw_val: object, fallback: date) -> date:
     """Mengonversi nilai tanggal dari dict ke objek date dengan aman."""
@@ -674,6 +692,13 @@ def render_budget_form(budget_data: dict) -> dict | None:
         data.get("tgl_selesai"),
         max(default_mulai, hari_ini + timedelta(days=6)),
     )
+    custom_tgl = _parse_date_or_default(data.get("custom_tanggal"), date.min)
+    is_custom_today = data.get("custom_hari_ini") is not None and custom_tgl == hari_ini
+    default_custom = (
+        max(0, int(round(float(data.get("custom_hari_ini", 0)))))
+        if is_custom_today
+        else max(0, default_total // max(1, (default_selesai - default_mulai).days + 1))
+    )
 
     with st.form("ui_form_pengaturan_budget"):
         total_budget = st.number_input(
@@ -688,11 +713,29 @@ def render_budget_form(budget_data: dict) -> dict | None:
         with col2:
             tgl_selesai = st.date_input("Tanggal Selesai", value=default_selesai)
 
+        st.divider()
+        col_c1, col_c2 = st.columns(2)
+        with col_c1:
+            aktifkan_custom = st.checkbox(
+                "Atur budget custom khusus hari ini",
+                value=is_custom_today,
+            )
+            st.caption("Jika dicentang, jatah hari-hari berikutnya otomatis menyesuaikan sisa budget.")
+        with col_c2:
+            custom_hari_ini = st.number_input(
+                "Budget Custom Hari Ini (Rp)",
+                min_value=0,
+                step=5000,
+                value=default_custom,
+            )
+
         if st.form_submit_button("Simpan Budget & Periode", type="primary", use_container_width=True):
             return {
                 "total_budget": int(total_budget),
                 "tgl_mulai": tgl_mulai.isoformat(),
                 "tgl_selesai": tgl_selesai.isoformat(),
+                "custom_hari_ini": int(custom_hari_ini) if aktifkan_custom else None,
+                "custom_tanggal": hari_ini.isoformat() if aktifkan_custom else None,
                 "updated_at": hari_ini.isoformat(),
             }
     return None

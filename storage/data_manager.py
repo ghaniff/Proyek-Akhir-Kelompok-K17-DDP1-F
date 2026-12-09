@@ -166,6 +166,8 @@ class DataManager:
             "total_budget": 300000,
             "tgl_mulai": hari_ini.isoformat(),
             "tgl_selesai": (hari_ini + timedelta(days=6)).isoformat(),
+            "custom_hari_ini": None,
+            "custom_tanggal": None,
             "budget_harian": 50000,
             "budget_mingguan": 300000,
             "budget_bulanan": 1200000,
@@ -291,6 +293,14 @@ class DataManager:
         if "tgl_mulai" in data_to_save and "tgl_selesai" in data_to_save:
             if date.fromisoformat(data_to_save["tgl_selesai"]) < date.fromisoformat(data_to_save["tgl_mulai"]):
                 raise ValueError("Tanggal selesai tidak boleh lebih awal dari tanggal mulai.")
+
+        if data_to_save.get("custom_hari_ini") is not None:
+            if not self._is_non_negative_number(data_to_save["custom_hari_ini"]):
+                raise ValueError("Field 'custom_hari_ini' wajib berupa angka >= 0.")
+            data_to_save["custom_hari_ini"] = int(round(float(data_to_save["custom_hari_ini"])))
+            data_to_save["custom_tanggal"] = self._normalize_tanggal(data_to_save.get("custom_tanggal"))
+        elif "custom_hari_ini" in data_to_save:
+            data_to_save["custom_tanggal"] = None
 
         updated_at = data_to_save.get("updated_at")
         if updated_at is None or (isinstance(updated_at, str) and not updated_at.strip()):

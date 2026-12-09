@@ -198,6 +198,7 @@ def hitung_ringkasan_budget(
     budget_periode = max(0, int(round(float(raw_total))))
 
     pengeluaran_hari_ini = 0
+    pengeluaran_hari_ini_periode = 0
     terpakai_periode = 0
 
     for expense in expenses:
@@ -209,6 +210,8 @@ def hitung_ringkasan_budget(
         nominal = _extract_expense_amount(expense)
         if tgl == today:
             pengeluaran_hari_ini += nominal
+            if tgl_mulai <= tgl <= tgl_selesai:
+                pengeluaran_hari_ini_periode += nominal
         if tgl_mulai <= tgl <= tgl_selesai:
             terpakai_periode += nominal
 
@@ -223,18 +226,43 @@ def hitung_ringkasan_budget(
         )
         sisa_periode = int(hasil_limit.get("sisa_budget", budget_periode - terpakai_periode))
         sisa_hari = max(1, int(hasil_limit.get("sisa_hari", 1)))
-        limit_harian_efektif = max(0, int(hasil_limit.get("limit_harian", 0)))
+        limit_harian_normal = max(0, int(hasil_limit.get("limit_harian", 0)))
         status = str(hasil_limit.get("status", "Aman"))
     else:
         sisa_periode = budget_periode - terpakai_periode
         sisa_hari = max(1, (tgl_selesai - tgl_acu).days + 1)
-        limit_harian_efektif = max(0, sisa_periode // sisa_hari) if sisa_periode > 0 else 0
+        limit_harian_normal = max(0, sisa_periode // sisa_hari) if sisa_periode > 0 else 0
         if budget_periode > 0 and sisa_periode >= 0.5 * budget_periode:
             status = "Aman"
         elif budget_periode > 0 and sisa_periode >= 0.2 * budget_periode:
             status = "Mendekati Limit"
         else:
             status = "Overbudget"
+
+    custom_val = budget_data.get("custom_hari_ini")
+    custom_tgl = _parse_expense_date(budget_data.get("custom_tanggal"))
+    custom_aktif = (
+        custom_val is not None
+        and type(custom_val) in (int, float)
+        and custom_val >= 0
+        and custom_tgl == today
+        and tgl_mulai <= today <= tgl_selesai
+    )
+
+    if custom_aktif:
+        target_hari_ini = max(0, int(round(float(custom_val))))
+        limit_harian_efektif = max(0, target_hari_ini - pengeluaran_hari_ini_periode)
+        if sisa_hari > 1:
+            terpakai_selain_hari_ini = terpakai_periode - pengeluaran_hari_ini_periode
+            alokasi_hari_ini = max(target_hari_ini, pengeluaran_hari_ini_periode)
+            sisa_hari_depan = budget_periode - terpakai_selain_hari_ini - alokasi_hari_ini
+            limit_hari_berikutnya = max(0, sisa_hari_depan) // (sisa_hari - 1)
+        else:
+            limit_hari_berikutnya = 0
+    else:
+        target_hari_ini = limit_harian_normal
+        limit_harian_efektif = limit_harian_normal
+        limit_hari_berikutnya = limit_harian_normal if sisa_hari > 1 else 0
 
     persentase_terpakai = (terpakai_periode / budget_periode) if budget_periode > 0 else 0.0
 
@@ -249,6 +277,9 @@ def hitung_ringkasan_budget(
         "pengeluaran_hari_ini": pengeluaran_hari_ini,
         "sisa_harian": limit_harian_efektif - pengeluaran_hari_ini,
         "limit_harian_efektif": limit_harian_efektif,
+        "target_hari_ini": target_hari_ini,
+        "limit_hari_berikutnya": limit_hari_berikutnya,
+        "custom_aktif": custom_aktif,
         "persentase_terpakai": persentase_terpakai,
         "status": status,
     }
@@ -314,6 +345,24 @@ def _render_budget_summary_section(ringkasan: dict[str, Any]) -> None:
                 "Pertimbangkan menyesuaikan budget atau memilih menu yang lebih hemat."
             )
 
+        if ringkasan.get("custom_aktif"):
+            target_hari_ini = int(ringkasan.get("target_hari_ini", 0))
+            pengeluaran_hari_ini = int(ringkasan.get("pengeluaran_hari_ini", 0))
+            sisa_hari = int(ringkasan.get("sisa_hari", 1))
+            limit_berikutnya = int(ringkasan.get("limit_hari_berikutnya", 0))
+            if sisa_hari > 1:
+                st.info(
+                    f"🎯 Budget custom hari ini: **{format_rupiah(target_hari_ini)}** "
+                    f"(terpakai hari ini: {format_rupiah(pengeluaran_hari_ini)}). "
+                    f"Estimasi limit untuk **{sisa_hari - 1} hari berikutnya**: "
+                    f"**{format_rupiah(limit_berikutnya)}/hari**."
+                )
+            else:
+                st.info(
+                    f"🎯 Budget custom hari ini: **{format_rupiah(target_hari_ini)}** "
+                    f"(terpakai hari ini: {format_rupiah(pengeluaran_hari_ini)})."
+                )
+
     rasio = min(max(float(ringkasan["persentase_terpakai"]), 0.0), 1.0)
     persen = int(round(float(ringkasan["persentase_terpakai"]) * 100))
     st.progress(
@@ -342,6 +391,13 @@ def _render_budget_form_section(dm: DataManager, budget_data: dict) -> None:
         default_selesai = _parse_expense_date(budget_data.get("tgl_selesai")) or max(
             default_mulai, hari_ini + timedelta(days=6)
         )
+        custom_tgl = _parse_expense_date(budget_data.get("custom_tanggal"))
+        is_custom_today = budget_data.get("custom_hari_ini") is not None and custom_tgl == hari_ini
+        default_custom = (
+            max(0, int(round(float(budget_data.get("custom_hari_ini", 0)))))
+            if is_custom_today
+            else max(0, default_total // max(1, (default_selesai - default_mulai).days + 1))
+        )
 
         with st.form("form_pengaturan_budget"):
             total_budget = st.number_input(
@@ -356,11 +412,29 @@ def _render_budget_form_section(dm: DataManager, budget_data: dict) -> None:
             with col_b:
                 tgl_selesai = st.date_input("Tanggal Selesai", value=default_selesai)
 
+            st.divider()
+            col_c1, col_c2 = st.columns(2)
+            with col_c1:
+                aktifkan_custom = st.checkbox(
+                    "Atur budget custom khusus hari ini",
+                    value=is_custom_today,
+                )
+                st.caption("Jika dicentang, jatah hari-hari berikutnya otomatis menyesuaikan sisa budget.")
+            with col_c2:
+                custom_hari_ini = st.number_input(
+                    "Budget Custom Hari Ini (Rp)",
+                    min_value=0,
+                    step=5000,
+                    value=default_custom,
+                )
+
             if st.form_submit_button("Simpan Budget & Periode", use_container_width=True):
                 submitted_data = {
                     "total_budget": int(total_budget),
                     "tgl_mulai": tgl_mulai.isoformat(),
                     "tgl_selesai": tgl_selesai.isoformat(),
+                    "custom_hari_ini": int(custom_hari_ini) if aktifkan_custom else None,
+                    "custom_tanggal": hari_ini.isoformat() if aktifkan_custom else None,
                     "updated_at": hari_ini.isoformat(),
                 }
 

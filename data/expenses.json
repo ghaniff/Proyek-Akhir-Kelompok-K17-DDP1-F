@@ -1,1 +1,37 @@
-[]
+[
+  {
+    "id": "EXP-4F856FD4",
+    "tanggal": "2026-12-09",
+    "tipe": "katalog_menu",
+    "menu_id": "M2",
+    "nama": "Nasi Goreng Telur",
+    "tempat": "Nasi Goreng",
+    "lokasi": "Kantin Fasilkom",
+    "kategori": "Makanan Berat",
+    "harga_dasar": 15000,
+    "add_ons": [],
+    "total_harga": 15000
+  },
+  {
+    "id": "EXP-A7461F7A",
+    "tanggal": "2026-12-09",
+    "tipe": "katalog_menu",
+    "menu_id": "M01",
+    "nama": "Nasi Ayam Steak Masjep",
+    "tempat": "Warung Masjep",
+    "lokasi": "Kantin Fasilkom",
+    "kategori": "Makanan Berat",
+    "harga_dasar": 17000,
+    "add_ons": [],
+    "total_harga": 17000
+  },
+  {
+    "id": "EXP-0847E03D",
+    "tanggal": "2026-12-10",
+    "tipe": "manual",
+    "nama": "Onigiri Tuna Mayo",
+    "kategori": "Makanan Ringan",
+    "lokasi": "Kantin Fasilkom",
+    "total_harga": 10000
+  }
+]
