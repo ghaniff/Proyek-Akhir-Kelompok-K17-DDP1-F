@@ -1094,7 +1094,9 @@ def main() -> None:
             "Dashboard & Rekomendasi",
             "Katalog & Tambah Menu",
             "Riwayat Pengeluaran",
-        ]
+        ],
+        key="active_tab",
+        on_change="rerun",
     )
 
     with tab_dashboard:
