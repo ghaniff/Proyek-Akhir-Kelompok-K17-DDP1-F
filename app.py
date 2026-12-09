@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import importlib
+import inspect
 import itertools
 import os
+import random
+import sys
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -10,7 +14,11 @@ import streamlit as st
 from storage.data_manager import DataManager
 
 try:
-    from logic.optimizer import MealOptimizer
+    import logic.optimizer as _logic_optimizer_mod
+
+    if "logic.optimizer" in sys.modules:
+        _logic_optimizer_mod = importlib.reload(_logic_optimizer_mod)
+    MealOptimizer = _logic_optimizer_mod.MealOptimizer
 
     USING_FALLBACK_OPTIMIZER = False
 except ImportError:
@@ -18,7 +26,10 @@ except ImportError:
     USING_FALLBACK_OPTIMIZER = True
 
 try:
-    from ui import components as ui_components
+    import ui.components as ui_components
+
+    if "ui.components" in sys.modules:
+        ui_components = importlib.reload(ui_components)
 
     USING_FALLBACK_UI = False
 except ImportError:
@@ -71,6 +82,10 @@ class _FallbackMealOptimizer:
         lokasi: str = "Semua",
         kategori_list: list[str] | None = None,
         mode_favorit: str = "Semua",
+        acak_variasi: bool = False,
+        seed: int | None = None,
+        utamakan_belum_dicoba: bool = False,
+        menu_sudah_dicoba: set[str] | list[str] | None = None,
     ) -> list[dict]:
         """Mencari maksimal 3 kombinasi paket terbaik yang total harganya <= limit_harian."""
         if limit_harian <= 0 or jumlah_item <= 0 or not menus:
@@ -85,19 +100,36 @@ class _FallbackMealOptimizer:
         if len(kandidat) < jumlah_item:
             return []
 
-        kandidat_paket: list[tuple[tuple[int, int, int], dict[str, Any]]] = []
+        tried_ids = {str(mid) for mid in (menu_sudah_dicoba or []) if mid}
+
+        kandidat_paket: list[tuple[tuple[int, int, int, int], dict[str, Any]]] = []
         for combo in itertools.combinations(kandidat, jumlah_item):
             total_harga = sum(int(item.get("harga_dasar", 0)) for item in combo)
             if total_harga > limit_harian:
                 continue
 
+            belum_dicoba_count = (
+                sum(1 for item in combo if str(item.get("id", "")) not in tried_ids)
+                if utamakan_belum_dicoba and tried_ids
+                else 0
+            )
             jumlah_favorit = sum(1 for item in combo if bool(item.get("favorit", False)))
             jumlah_kategori_unik = len({item.get("kategori", "") for item in combo if item.get("kategori")})
-            skor = (total_harga, jumlah_favorit, jumlah_kategori_unik)
+            skor = (belum_dicoba_count, total_harga, jumlah_favorit, jumlah_kategori_unik)
             kandidat_paket.append((skor, {"items": list(combo), "total_harga": total_harga}))
 
+        if not kandidat_paket:
+            return []
+
         kandidat_paket.sort(key=lambda entry: entry[0], reverse=True)
-        return [paket for _, paket in kandidat_paket[:3]]
+        semua_paket = [paket for _, paket in kandidat_paket]
+
+        if acak_variasi and len(semua_paket) > 1:
+            pool = semua_paket[: min(len(semua_paket), 15)]
+            rng = random.Random(seed)
+            return rng.sample(pool, min(3, len(pool)))
+
+        return semua_paket[:3]
 
 
 def format_rupiah(nominal: int | float) -> str:
@@ -379,51 +411,105 @@ def _build_paket_expense_payload(items: list[dict], total_harga: int) -> dict[st
     }
 
 
+def _extract_tried_menu_ids(expenses: list[dict]) -> set[str]:
+    """Mengumpulkan ID menu yang sudah pernah dibeli dari riwayat pengeluaran."""
+    tried_ids: set[str] = set()
+    for expense in expenses:
+        if not isinstance(expense, dict):
+            continue
+        menu_id = expense.get("menu_id")
+        if menu_id:
+            tried_ids.add(str(menu_id))
+        items = expense.get("items")
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict) and item.get("id"):
+                    tried_ids.add(str(item["id"]))
+    return tried_ids
+
+
 def _render_rekomendasi_section(
     dm: DataManager,
     optimizer: Any,
     menus: list[dict],
     limit_harian_efektif: int,
+    expenses: list[dict] | None = None,
 ) -> None:
-    """Merender filter rekomendasi paket menu serta tombol pemilihan paket."""
-    st.subheader("Rekomendasi Paket Menu")
-    st.caption(f"Batas pencarian paket berdasarkan sisa limit harian efektif: {format_rupiah(limit_harian_efektif)}")
+    """Merender filter rekomendasi menu serta tombol pemilihan menu."""
+    st.subheader("Rekomendasi Menu")
+    st.caption(f"Batas pencarian menu berdasarkan sisa limit harian efektif: {format_rupiah(limit_harian_efektif)}")
 
     lokasi_opsi = ["Semua"] + sorted({str(m.get("lokasi", "")) for m in menus if m.get("lokasi")})
     kategori_opsi = sorted({str(m.get("kategori", "")) for m in menus if m.get("kategori")})
 
-    col_f1, col_f2, col_f3, col_f4 = st.columns(4)
+    col_f1, col_f2, col_f3 = st.columns(3)
     with col_f1:
-        jumlah_item = st.selectbox("Jumlah Item per Paket", options=[1, 2, 3, 4], index=1)
-    with col_f2:
         lokasi = st.selectbox("Lokasi Kantin", options=lokasi_opsi)
-    with col_f3:
+    with col_f2:
         kategori_list = st.multiselect("Kategori Menu", options=kategori_opsi, default=[])
-    with col_f4:
+    with col_f3:
         mode_favorit = st.selectbox(
             "Mode Favorit",
-            options=["Semua", "Favorit Saja", "Prioritas Favorit"],
+            options=["Semua", "Favorit Saja"],
         )
+
+    st.session_state.setdefault("rekomendasi_seed", 0)
+    col_e1, col_e2, col_e3 = st.columns([2, 2, 1])
+    with col_e1:
+        gaya_rekomendasi = st.radio(
+            "Gaya Rekomendasi",
+            options=["Acak Variasi", "Optimal (Mendekati Limit)"],
+            horizontal=True,
+            key="rekomendasi_gaya",
+        )
+    with col_e2:
+        utamakan_belum_dicoba = st.checkbox(
+            "Utamakan menu yang belum dicoba",
+            value=False,
+            key="rekomendasi_belum_dicoba",
+        )
+    with col_e3:
+        if gaya_rekomendasi == "Acak Variasi":
+            if st.button("🎲 Acak Variasi Lain", key="btn_acak_variasi", use_container_width=True):
+                st.session_state["rekomendasi_seed"] += 1
+
+    acak_variasi = gaya_rekomendasi == "Acak Variasi"
+    tried_ids = _extract_tried_menu_ids(expenses or [])
 
     if limit_harian_efektif <= 0:
         st.warning(
             "Sisa limit harian Anda saat ini Rp0. Naikkan budget terlebih dahulu "
-            "untuk mendapatkan rekomendasi paket."
+            "untuk mendapatkan rekomendasi menu."
         )
         return
 
-    paket_rekomendasi = optimizer.rekomendasi_paket(
-        menus=menus,
-        limit_harian=limit_harian_efektif,
-        jumlah_item=jumlah_item,
-        lokasi=lokasi,
-        kategori_list=kategori_list if kategori_list else None,
-        mode_favorit=mode_favorit,
-    )
+    rekom_kwargs: dict[str, Any] = {
+        "menus": menus,
+        "limit_harian": limit_harian_efektif,
+        "jumlah_item": 1,
+        "lokasi": lokasi,
+        "kategori_list": kategori_list if kategori_list else None,
+        "mode_favorit": mode_favorit,
+    }
+    try:
+        supported_params = inspect.signature(optimizer.rekomendasi_paket).parameters
+    except (TypeError, ValueError):
+        supported_params = {}
+
+    if "acak_variasi" in supported_params:
+        rekom_kwargs["acak_variasi"] = acak_variasi
+    if "seed" in supported_params:
+        rekom_kwargs["seed"] = int(st.session_state["rekomendasi_seed"])
+    if "utamakan_belum_dicoba" in supported_params:
+        rekom_kwargs["utamakan_belum_dicoba"] = utamakan_belum_dicoba
+    if "menu_sudah_dicoba" in supported_params:
+        rekom_kwargs["menu_sudah_dicoba"] = tried_ids
+
+    paket_rekomendasi = optimizer.rekomendasi_paket(**rekom_kwargs)
 
     if not paket_rekomendasi:
         st.info(
-            "Tidak ada kombinasi paket yang sesuai dengan filter dan sisa limit harian saat ini "
+            "Tidak ada menu yang sesuai dengan filter dan sisa limit harian saat ini "
             f"({format_rupiah(limit_harian_efektif)})."
         )
         return
@@ -446,9 +532,8 @@ def _render_rekomendasi_section(
                 )
             else:
                 with st.container(border=True):
-                    judul = f"Paket #{idx}" + (" ⭐ Paling Optimal" if idx == 1 else "")
-                    st.markdown(f"#### {judul}")
-                    st.metric("Total Harga", format_rupiah(total_harga))
+                    st.markdown(f"#### Rekomendasi #{idx}")
+                    st.metric("Harga Menu", format_rupiah(total_harga))
                     st.caption(f"Sisa limit setelah pilih: {format_rupiah(sisa_setelah_beli)}")
                     st.divider()
 
@@ -461,7 +546,7 @@ def _render_rekomendasi_section(
                         )
 
                     dipilih = st.button(
-                        "Pilih Paket Ini",
+                        "Pilih & Catat Menu Ini",
                         key=f"pilih_paket_{idx}",
                         use_container_width=True,
                         type="primary" if idx == 1 else "secondary",
@@ -469,16 +554,25 @@ def _render_rekomendasi_section(
 
             if dipilih:
                 try:
-                    payload = _build_paket_expense_payload(items=items, total_harga=total_harga)
+                    if len(items) == 1:
+                        payload = _build_menu_expense_payload(
+                            menu=items[0],
+                            selected_addons=[],
+                            total_harga=total_harga,
+                        )
+                        label_sukses = f"Menu '{items[0].get('nama', 'Menu')}'"
+                    else:
+                        payload = _build_paket_expense_payload(items=items, total_harga=total_harga)
+                        label_sukses = "Paket"
                     saved = dm.tambah_expense(payload)
                     set_flash_message(
                         "success",
-                        f"Paket berhasil dicatat ({saved['id']}) sebesar {format_rupiah(total_harga)}!",
+                        f"{label_sukses} berhasil dicatat ({saved['id']}) sebesar {format_rupiah(total_harga)}!",
                         icon="🍽️",
                     )
                     st.rerun()
                 except (ValueError, OSError) as err:
-                    st.error(f"Gagal mencatat pengeluaran paket: {err}")
+                    st.error(f"Gagal mencatat pengeluaran: {err}")
 
 
 def render_tab_dashboard(
@@ -499,6 +593,7 @@ def render_tab_dashboard(
         optimizer=optimizer,
         menus=menus,
         limit_harian_efektif=int(ringkasan["limit_harian_efektif"]),
+        expenses=expenses,
     )
 
 
@@ -602,7 +697,7 @@ def _render_katalog_filter_section(optimizer: Any, menus: list[dict]) -> list[di
     with col_s3:
         mode_favorit = st.selectbox(
             "Filter Favorit",
-            options=["Semua", "Favorit Saja", "Prioritas Favorit"],
+            options=["Semua", "Favorit Saja"],
             key="katalog_favorit",
         )
 

@@ -16,6 +16,7 @@ pengeluaran (expense):
     tanggal memakai format "TAHUN-BULAN-TANGGAL"
 """
 
+import random
 from datetime import date, datetime
 from itertools import combinations
 
@@ -153,15 +154,22 @@ class MealOptimizer:
     # ---------------------------------------------------------
     def rekomendasi_paket(self, menus, limit_harian, jumlah_item=2,
                           lokasi="Semua", kategori_list=None,
-                          mode_favorit="Semua"):
+                          mode_favorit="Semua", acak_variasi=False,
+                          seed=None, utamakan_belum_dicoba=False,
+                          menu_sudah_dicoba=None):
         """
         Mencari kombinasi menu (jumlahnya = jumlah_item) yang total
         harga_dasar-nya tidak lebih dari limit_harian.
 
-        kategori_list : list kategori yang boleh dipakai, contoh
-                        ["Makanan Berat", "Minuman"]. Kosong = semua kategori.
-        return        : maksimal 3 paket, paling dekat dengan limit di atas.
-                        Contoh: [{"items": [menu1, menu2], "total_harga": 20000}]
+        kategori_list         : list kategori yang boleh dipakai, contoh
+                                ["Makanan Berat", "Minuman"]. Kosong = semua kategori.
+        acak_variasi          : jika True, ambil 3 paket acak dari top-pool terbaik.
+        seed                  : seed integer untuk menjaga hasil acak tetap stabil.
+        utamakan_belum_dicoba : jika True, prioritaskan paket berisi menu yang belum ada
+                                di menu_sudah_dicoba.
+        menu_sudah_dicoba     : iterable/set ID menu yang sudah pernah dibeli.
+        return                : maksimal 3 paket.
+                                Contoh: [{"items": [menu1, menu2], "total_harga": 20000}]
         """
         # kasus khusus: tidak ada yang bisa direkomendasikan
         if not menus or limit_harian <= 0:
@@ -184,19 +192,37 @@ class MealOptimizer:
         if jumlah_item < 1 or len(kandidat) < jumlah_item:
             return []
 
+        tried_ids = {str(mid) for mid in (menu_sudah_dicoba or []) if mid}
+
         # 3. coba semua kombinasi, simpan yang tidak melebihi limit
         semua_paket = []
         for kombinasi in combinations(kandidat, jumlah_item):
-            total = 0
-            for menu in kombinasi:
-                total = total + menu["harga_dasar"]
-
+            total = sum(int(menu.get("harga_dasar", 0)) for menu in kombinasi)
             if total <= limit_harian:
-                paket = {"items": list(kombinasi), "total_harga": total}
+                belum_dicoba_count = (
+                    sum(1 for menu in kombinasi if str(menu.get("id", "")) not in tried_ids)
+                    if utamakan_belum_dicoba and tried_ids
+                    else 0
+                )
+                paket = {
+                    "items": list(kombinasi),
+                    "total_harga": total,
+                    "_skor": (belum_dicoba_count, total),
+                }
                 semua_paket.append(paket)
 
-        # 4. paket paling mendekati limit ditaruh paling atas
-        semua_paket.sort(key=lambda p: p["total_harga"], reverse=True)
+        if not semua_paket:
+            return []
+
+        # 4. urutkan berdasarkan (jumlah menu belum dicoba, total_harga paling dekat limit)
+        semua_paket.sort(key=lambda p: p["_skor"], reverse=True)
+        for paket in semua_paket:
+            paket.pop("_skor", None)
+
+        if acak_variasi and len(semua_paket) > 1:
+            pool = semua_paket[: min(len(semua_paket), 15)]
+            rng = random.Random(seed)
+            return rng.sample(pool, min(3, len(pool)))
 
         return semua_paket[:3]
 

@@ -330,7 +330,7 @@ def render_form_tambah_menu() -> dict | None:
 
     with st.form("form_tambah_menu", clear_on_submit=True):
         nama = st.text_input("Nama Menu", placeholder="Contoh: Nasi Goreng Spesial")
-        tempat = st.text_input("Nama Stan / Warung", placeholder="Contoh: Warung Bu Ani")
+        tempat = st.text_input("Nama Stan / Warung (dan Nama Kantin jika di Luar Kantin Fasilkom)", placeholder="Contoh: Warung Bu Ani")
 
         col_lok, col_kat = st.columns(2)
         with col_lok:
@@ -699,15 +699,24 @@ def render_budget_form(budget_data: dict) -> dict | None:
 
 
 def render_paket_card(paket: dict, rank: int, limit_harian: int) -> bool:
-    """Merender 1 kartu paket rekomendasi untuk loop kolom di app.py."""
+    """Merender 1 kartu rekomendasi menu/paket untuk loop kolom di app.py."""
     items = paket.get("items", []) if isinstance(paket.get("items"), list) else []
     total_harga = int(round(float(paket.get("total_harga", 0))))
     sisa = int(limit_harian) - total_harga
+    is_single_menu = len(items) == 1
 
     with st.container(border=True):
-        judul = f"Paket #{rank}" + (" ★ Optimal" if rank == 1 else "")
+        if is_single_menu:
+            judul = f"Rekomendasi #{rank}"
+            metric_label = "Harga Menu"
+            button_label = "Pilih & Catat Menu Ini"
+        else:
+            judul = f"Paket #{rank}" + (" ★ Optimal" if rank == 1 else "")
+            metric_label = "Total Harga Paket"
+            button_label = "Pilih & Catat Paket Ini"
+
         st.markdown(f"#### {judul}")
-        st.metric("Total Harga Paket", _format_rupiah(total_harga))
+        st.metric(metric_label, _format_rupiah(total_harga))
         st.caption(f"Sisa limit setelah pilih: {_format_rupiah(sisa)}")
         st.divider()
 
@@ -720,7 +729,7 @@ def render_paket_card(paket: dict, rank: int, limit_harian: int) -> bool:
             )
 
         return st.button(
-            "Pilih & Catat Paket Ini",
+            button_label,
             key=f"ui_pilih_paket_{rank}",
             type="primary" if rank == 1 else "secondary",
             use_container_width=True,
