@@ -11,7 +11,11 @@ from typing import Any
 
 import streamlit as st
 
-from storage.data_manager import DataManager
+import storage.data_manager as _storage_dm_mod
+
+if "storage.data_manager" in sys.modules:
+    _storage_dm_mod = importlib.reload(_storage_dm_mod)
+DataManager = _storage_dm_mod.DataManager
 
 try:
     import logic.optimizer as _logic_optimizer_mod
@@ -189,7 +193,10 @@ def hitung_ringkasan_budget(
     tgl_selesai = _parse_expense_date(budget_data.get("tgl_selesai")) or max(
         tgl_mulai, today + timedelta(days=6)
     )
-    if tgl_selesai < tgl_mulai:
+    if today > tgl_selesai:
+        tgl_mulai = today
+        tgl_selesai = today
+    elif tgl_selesai < tgl_mulai:
         tgl_selesai = tgl_mulai
 
     raw_total = budget_data.get("total_budget")
@@ -408,9 +415,9 @@ def _render_budget_form_section(dm: DataManager, budget_data: dict) -> None:
             )
             col_a, col_b = st.columns(2)
             with col_a:
-                tgl_mulai = st.date_input("Tanggal Mulai", value=default_mulai)
+                tgl_mulai = st.date_input("Tanggal Mulai", value=default_mulai, key="budget_tgl_mulai")
             with col_b:
-                tgl_selesai = st.date_input("Tanggal Selesai", value=default_selesai)
+                tgl_selesai = st.date_input("Tanggal Selesai", value=default_selesai, key="budget_tgl_selesai")
 
             st.divider()
             col_c1, col_c2 = st.columns(2)
@@ -448,11 +455,20 @@ def _render_budget_form_section(dm: DataManager, budget_data: dict) -> None:
         try:
             payload = {**budget_data, **submitted_data}
             dm.save_budget(payload)
-            set_flash_message(
-                "success",
-                "Pengaturan budget dan periode tanggal berhasil disimpan.",
-                icon="💰",
-            )
+            st.session_state.pop("budget_tgl_mulai", None)
+            st.session_state.pop("budget_tgl_selesai", None)
+            if tgl_selesai_val is not None and date.today() > tgl_selesai_val:
+                set_flash_message(
+                    "info",
+                    "Tanggal selesai sudah lewat, sehingga tanggal mulai dan selesai otomatis diatur ke hari ini.",
+                    icon="📅",
+                )
+            else:
+                set_flash_message(
+                    "success",
+                    "Pengaturan budget dan periode tanggal berhasil disimpan.",
+                    icon="💰",
+                )
             st.rerun()
         except (ValueError, OSError) as err:
             st.error(f"Gagal menyimpan pengaturan budget: {err}")

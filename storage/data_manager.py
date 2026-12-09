@@ -274,7 +274,30 @@ class DataManager:
             logger.error("Struktur %s harus berupa dict.", self.budget_file)
             return default_budget
 
-        return {**default_budget, **data}
+        merged = {**default_budget, **data}
+        hari_ini = date.today()
+        raw_selesai = merged.get("tgl_selesai")
+        if isinstance(raw_selesai, str) and raw_selesai.strip():
+            try:
+                tgl_selesai = date.fromisoformat(raw_selesai.strip()[:10])
+                if hari_ini > tgl_selesai:
+                    logger.info(
+                        "Periode budget (%s) telah berakhir; mengubah tgl_mulai dan tgl_selesai menjadi %s.",
+                        tgl_selesai.isoformat(),
+                        hari_ini.isoformat(),
+                    )
+                    merged["tgl_mulai"] = hari_ini.isoformat()
+                    merged["tgl_selesai"] = hari_ini.isoformat()
+                    merged["custom_hari_ini"] = None
+                    merged["custom_tanggal"] = None
+                    try:
+                        self._write_json_atomic(self.budget_file, self._serialize_json_value(merged))
+                    except OSError as err:
+                        logger.error("Gagal memperbarui periode kedaluwarsa di %s: %s", self.budget_file, err)
+            except ValueError:
+                pass
+
+        return merged
 
     def save_budget(self, budget_data: dict) -> None:
         """Memvalidasi dan menyimpan data budget ke file JSON secara atomik."""
@@ -291,8 +314,16 @@ class DataManager:
         if "tgl_selesai" in data_to_save:
             data_to_save["tgl_selesai"] = self._normalize_tanggal(data_to_save["tgl_selesai"])
         if "tgl_mulai" in data_to_save and "tgl_selesai" in data_to_save:
-            if date.fromisoformat(data_to_save["tgl_selesai"]) < date.fromisoformat(data_to_save["tgl_mulai"]):
+            tgl_mulai_dt = date.fromisoformat(data_to_save["tgl_mulai"])
+            tgl_selesai_dt = date.fromisoformat(data_to_save["tgl_selesai"])
+            if tgl_selesai_dt < tgl_mulai_dt:
                 raise ValueError("Tanggal selesai tidak boleh lebih awal dari tanggal mulai.")
+            if date.today() > tgl_selesai_dt:
+                hari_ini_iso = date.today().isoformat()
+                data_to_save["tgl_mulai"] = hari_ini_iso
+                data_to_save["tgl_selesai"] = hari_ini_iso
+                data_to_save["custom_hari_ini"] = None
+                data_to_save["custom_tanggal"] = None
 
         if data_to_save.get("custom_hari_ini") is not None:
             if not self._is_non_negative_number(data_to_save["custom_hari_ini"]):

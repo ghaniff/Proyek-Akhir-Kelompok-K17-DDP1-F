@@ -709,9 +709,9 @@ def render_budget_form(budget_data: dict) -> dict | None:
         )
         col1, col2 = st.columns(2)
         with col1:
-            tgl_mulai = st.date_input("Tanggal Mulai", value=default_mulai)
+            tgl_mulai = st.date_input("Tanggal Mulai", value=default_mulai, key="budget_tgl_mulai")
         with col2:
-            tgl_selesai = st.date_input("Tanggal Selesai", value=default_selesai)
+            tgl_selesai = st.date_input("Tanggal Selesai", value=default_selesai, key="budget_tgl_selesai")
 
         st.divider()
         col_c1, col_c2 = st.columns(2)
